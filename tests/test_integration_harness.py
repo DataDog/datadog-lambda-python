@@ -192,3 +192,45 @@ def test_settings_repr_hides_api_key():
         keep_stack=False,
     )
     assert "super-secret-key" not in repr(s)
+
+
+def _load_mock_intake():
+    import importlib.machinery
+    import importlib.util
+
+    path = Path(__file__).parent / "integration" / "mock_intake" / "mock-intake"
+    loader = importlib.machinery.SourceFileLoader("mock_intake_extension", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def test_mock_intake_extension_records_requests(capsys):
+    import urllib.request
+
+    mock_intake = _load_mock_intake()
+    server = mock_intake.serve(0)
+    try:
+        port = server.server_address[1]
+        body = gzip.compress(b"x" * 400000)  # several log-line chunks
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/api/v0.2/traces?a=b" % port,
+            data=body,
+            headers={"Content-Encoding": "gzip", "DD-API-KEY": "secret"},
+        )
+        assert urllib.request.urlopen(req, timeout=5).status == 202
+        validate = "http://127.0.0.1:%d/api/v1/validate" % port
+        assert json.loads(urllib.request.urlopen(validate, timeout=5).read()) == {
+            "valid": True
+        }
+    finally:
+        server.shutdown()
+
+    out = capsys.readouterr().out
+    assert "secret" not in out
+    requests = parse_requests(out.splitlines())
+    assert [(r.method, r.normalized_path, r.query) for r in requests] == [
+        ("POST", "/api/v0.2/traces", "a=b")
+    ]
+    assert requests[0].body == b"x" * 400000

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
@@ -51,6 +52,14 @@ def stage_artifacts(s: settings_mod.Settings) -> None:
     resolved = requirements_mod.resolve(source.splitlines(), s.python_version, s.arch)
     requirements.write_text("\n".join(resolved) + "\n")
     print("Requirements layer for %s: %s" % (s.runtime, ", ".join(resolved)))
+
+    # Built here (not by sam package) so the extension keeps its executable bit.
+    mock_intake = settings_mod.INTEGRATION_DIR / "mock_intake" / "mock-intake"
+    with zipfile.ZipFile(BUILD_DIR / "mock_intake_layer.zip", "w") as zf:
+        info = zipfile.ZipInfo("extensions/mock-intake")
+        info.external_attr = 0o100755 << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        zf.writestr(info, mock_intake.read_bytes())
 
     platform = "manylinux2014_" + ("x86_64" if s.arch == "amd64" else "aarch64")
     subprocess.run(
@@ -396,13 +405,14 @@ def wait_for_logs(
 
 def wait_for_intake(
     region: str,
-    mock_intake_function: str,
+    function_name: str,
     done: Callable[[List[IntakeRequest]], bool],
     timeout_s: float = 180,
 ) -> List[IntakeRequest]:
-    """Poll the mock intake's logs until `done(requests)` holds."""
+    """Poll a function's logs until the requests its mock intake extension
+    recorded satisfy `done(requests)`."""
     logs_client = _client("logs", region)
-    log_group = "/aws/lambda/" + mock_intake_function
+    log_group = "/aws/lambda/" + function_name
 
     def fetch() -> List[IntakeRequest]:
         lines: List[str] = []

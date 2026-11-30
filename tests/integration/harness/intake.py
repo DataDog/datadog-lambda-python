@@ -1,4 +1,4 @@
-"""Reassemble requests recorded by the mock intake (functions/mock_intake.py).
+"""Reassemble requests recorded by the mock intake extension (mock_intake/mock-intake).
 
 Pure Python apart from the optional zstandard dependency, so it is unit tested
 offline. Decoding payload formats (protobuf traces, series, sketches) is left

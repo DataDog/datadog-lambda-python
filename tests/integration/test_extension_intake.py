@@ -41,14 +41,12 @@ def intake_requests(run_settings, stack, extension_function):
         )
 
     try:
-        return aws.wait_for_intake(
-            run_settings.region, stack["MockIntakeFunctionName"], done
-        )
+        return aws.wait_for_intake(run_settings.region, extension_function, done)
     except TimeoutError:
         # Show what did arrive, to tell "no traffic" apart from "unexpected paths".
         seen = aws.wait_for_intake(
             run_settings.region,
-            stack["MockIntakeFunctionName"],
+            extension_function,
             lambda r: True,
             timeout_s=0,
         )

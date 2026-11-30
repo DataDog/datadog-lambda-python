@@ -5,6 +5,7 @@ Description: datadog-lambda-python integration tests (deployed by tests/integrat
 # The harness stages build artifacts under .build/ before deploying:
 #   .build/datadog_layer.zip       the layer built by scripts/build_layers.sh
 #   .build/requirements_layer/     tests/integration/requirements.txt, pip installed into python/
+#   .build/mock_intake_layer.zip   mock_intake/mock-intake as extensions/mock-intake
 
 Parameters:
   RunId:
@@ -24,7 +25,7 @@ Parameters:
   MockIntakeApiKey:
     Type: String
     NoEcho: true
-    Description: Random per-run key. Extension functions send it, the mock intake requires it.
+    Description: Random per-run fake key for the extension function, so the real key is never sent to the mock intake.
   ExtensionLayerArn:
     Type: String
     Default: ""
@@ -108,28 +109,17 @@ Resources:
       RetentionInDays: 7
 
   # ---------------------------------------------------------------------------
-  # Mock intake: records every request the extension sends, as log lines.
+  # Mock intake: a Lambda extension (mock_intake/mock-intake) serving HTTP on
+  # 127.0.0.1 next to the Datadog Extension, recording requests to the logs.
   # ---------------------------------------------------------------------------
 
-  MockIntakeFunction:
-    Type: AWS::Serverless::Function
+  MockIntakeLayer:
+    Type: AWS::Serverless::LayerVersion
+    Condition: HasExtension
     Properties:
-      Role: !Ref LambdaRoleArn
-      FunctionName: !Sub integration-tests-python-${RunId}-mock-intake
-      Handler: mock_intake.handle
-      MemorySize: 512
-      Timeout: 10
-      FunctionUrlConfig:
-        AuthType: NONE
-      Environment:
-        Variables:
-          MOCK_INTAKE_API_KEY: !Ref MockIntakeApiKey
-
-  MockIntakeLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/integration-tests-python-${RunId}-mock-intake
-      RetentionInDays: 7
+      LayerName: !Sub integration-tests-python-${RunId}-mock-intake
+      ContentUri: .build/mock_intake_layer.zip
+      CompatibleRuntimes: [!Ref Runtime]
 
   # ---------------------------------------------------------------------------
   # Extension: library + Datadog Extension, all intake traffic to the mock.
@@ -142,7 +132,11 @@ Resources:
       Role: !Ref LambdaRoleArn
       FunctionName: !Sub integration-tests-python-${RunId}-extension_${RuntimeKey}
       Handler: baseline.handle
-      Layers: [!Ref DatadogLayer, !Ref RequirementsLayer, !Ref ExtensionLayerArn]
+      Layers:
+        - !Ref DatadogLayer
+        - !Ref RequirementsLayer
+        - !Ref ExtensionLayerArn
+        - !Ref MockIntakeLayer
       Environment:
         Variables:
           DD_TRACE_ENABLED: "true"
@@ -154,10 +148,10 @@ Resources:
           # Unresolvable site, so anything not redirected below fails instead of
           # reaching a real Datadog intake.
           DD_SITE: mock-intake.invalid
-          DD_DD_URL: !GetAtt MockIntakeFunctionUrl.FunctionUrl
-          DD_URL: !GetAtt MockIntakeFunctionUrl.FunctionUrl
-          DD_APM_DD_URL: !GetAtt MockIntakeFunctionUrl.FunctionUrl
-          DD_LOGS_CONFIG_LOGS_DD_URL: !GetAtt MockIntakeFunctionUrl.FunctionUrl
+          DD_DD_URL: http://127.0.0.1:18080
+          DD_URL: http://127.0.0.1:18080
+          DD_APM_DD_URL: http://127.0.0.1:18080
+          DD_LOGS_CONFIG_LOGS_DD_URL: http://127.0.0.1:18080
           DD_SERVERLESS_FLUSH_STRATEGY: end
 
   ExtensionLogGroup:
@@ -172,10 +166,6 @@ Outputs:
     Value: !Ref AsyncMetricsFunction
   SyncMetricsFunctionName:
     Value: !Ref SyncMetricsFunction
-  MockIntakeFunctionName:
-    Value: !Ref MockIntakeFunction
-  MockIntakeUrl:
-    Value: !GetAtt MockIntakeFunctionUrl.FunctionUrl
   ExtensionFunctionName:
     Condition: HasExtension
     Value: !Ref ExtensionFunction
