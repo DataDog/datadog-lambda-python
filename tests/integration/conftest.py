@@ -1,0 +1,92 @@
+"""Session fixtures: deploy the stack once, run the baseline invocations once.
+
+Environment:
+  PYTHON_VERSION, ARCH, DD_API_KEY   required
+  DD_EXTENSION_LAYER_VERSION         Datadog Extension layer version: a number, "latest"
+                                     (default) or "none" (no extension tests)
+  INTEGRATION_STACK_NAME             reuse a deployed stack (it is kept afterwards)
+  KEEP_STACK=true                    don't delete the stack at the end
+  INTEGRATION_REGION                 default eu-west-1
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+import pytest
+
+from .harness import aws
+from .harness import settings as settings_mod
+
+INPUT_EVENTS_DIR = Path(__file__).parent / "input_events"
+# Sorted, so the first invocation of each function (the cold start) is always
+# the same event.
+EVENT_NAMES: List[str] = sorted(p.stem for p in INPUT_EVENTS_DIR.glob("*.json"))
+BASELINE_FUNCTIONS = {
+    "async-metrics": "AsyncMetricsFunctionName",
+    "sync-metrics": "SyncMetricsFunctionName",
+}
+
+
+def load_event(name: str):
+    return json.loads((INPUT_EVENTS_DIR / (name + ".json")).read_text())
+
+
+@pytest.fixture(scope="session")
+def run_settings() -> settings_mod.Settings:
+    return settings_mod.load()
+
+
+@pytest.fixture(scope="session")
+def stack(run_settings) -> Dict[str, str]:
+    """Deploy the stack and return its outputs."""
+    s = run_settings
+    print("Integration test stack: %s" % s.stack_name)
+    if not s.existing_stack:
+        try:
+            aws.deploy(s, mock_intake_api_key=secrets.token_hex(16))
+        except Exception:
+            if not s.keep_stack:
+                aws.delete(s)
+            raise
+    try:
+        yield aws.stack_outputs(s)
+    finally:
+        if not s.keep_stack:
+            aws.delete(s)
+
+
+@pytest.fixture(scope="session")
+def baseline_invocations(run_settings, stack) -> Dict[Tuple[str, str], aws.Invocation]:
+    """Invoke each baseline function once per input event, in sorted order,
+    and attach the parsed logs. Keyed by (function key, event name)."""
+    results: Dict[Tuple[str, str], aws.Invocation] = {}
+    for key, output in BASELINE_FUNCTIONS.items():
+        function_name = stack[output]
+        if run_settings.existing_stack:
+            # A reused stack may be warm; the first invocation must be a cold start.
+            aws.force_cold_start(run_settings.region, function_name)
+        invocations = [
+            aws.invoke(run_settings.region, function_name, load_event(name))
+            for name in EVENT_NAMES
+        ]
+        logs = aws.wait_for_logs(
+            run_settings.region, function_name, [i.request_id for i in invocations]
+        )
+        for name, inv in zip(EVENT_NAMES, invocations):
+            inv.logs = logs[inv.request_id]
+            results[(key, name)] = inv
+    return results
+
+
+@pytest.fixture(scope="session")
+def extension_function(run_settings, stack) -> str:
+    if "ExtensionFunctionName" not in stack:
+        pytest.fail(
+            "Stack has no extension function (DD_EXTENSION_LAYER_VERSION=none); "
+            'deselect these tests with -m "not extension"'
+        )
+    return stack["ExtensionFunctionName"]

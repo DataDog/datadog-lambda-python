@@ -1,0 +1,103 @@
+"""Run settings, read from the environment."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+INTEGRATION_DIR = Path(__file__).resolve().parent.parent
+REPO_DIR = INTEGRATION_DIR.parent.parent
+
+# Names must start with "integration-tests" for the sandbox IAM policies, and
+# every function must use this role.
+SERVICE = "integration-tests-python"
+LAMBDA_ROLE_ARN = (
+    "arn:aws:iam::425362996713:role/serverless-integration-test-lambda-role"
+)
+DEPLOYMENT_BUCKET = "integration-tests-serververless-deployment-bucket"
+DEFAULT_REGION = "eu-west-1"
+DATADOG_EXTENSION_ACCOUNT = "464622532012"
+
+
+def _required(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError("%s must be set to run the integration tests" % name)
+    return value
+
+
+@dataclass(frozen=True)
+class Settings:
+    python_version: str  # "3.13"
+    arch: str  # "amd64" | "arm64"
+    region: str
+    run_id: str
+    dd_api_key: str
+    # A layer version number, "latest" (resolved at deploy time), or "none" to
+    # deploy without the extension function.
+    extension_layer_version: str
+    # Reuse an already-deployed stack instead of deploying (and keep it afterwards).
+    # Function names are read from the stack outputs, so run_id is unused then.
+    existing_stack: Optional[str]
+    keep_stack: bool
+
+    @property
+    def runtime(self) -> str:
+        return "python" + self.python_version
+
+    @property
+    def runtime_key(self) -> str:
+        # python3.13 -> python313, used in function names (matches the old suite)
+        return "python" + self.python_version.replace(".", "")
+
+    @property
+    def lambda_arch(self) -> str:
+        return "x86_64" if self.arch == "amd64" else "arm64"
+
+    @property
+    def stack_name(self) -> str:
+        return self.existing_stack or "%s-%s" % (SERVICE, self.run_id)
+
+    @property
+    def layer_zip(self) -> Path:
+        return (
+            REPO_DIR
+            / ".layers"
+            / ("datadog_lambda_py-%s-%s.zip" % (self.arch, self.python_version))
+        )
+
+    @property
+    def extension_enabled(self) -> bool:
+        return self.extension_layer_version != "none"
+
+    @property
+    def extension_layer_base_arn(self) -> str:
+        """The Datadog Extension layer ARN without the version suffix."""
+        name = "Datadog-Extension" + ("-ARM" if self.arch == "arm64" else "")
+        return "arn:aws:lambda:%s:%s:layer:%s" % (
+            self.region,
+            DATADOG_EXTENSION_ACCOUNT,
+            name,
+        )
+
+
+def load() -> Settings:
+    arch = _required("ARCH")
+    if arch not in ("amd64", "arm64"):
+        raise RuntimeError("ARCH must be amd64 or arm64, got %r" % arch)
+    existing_stack = os.environ.get("INTEGRATION_STACK_NAME") or None
+    return Settings(
+        python_version=_required("PYTHON_VERSION"),
+        arch=arch,
+        region=os.environ.get("INTEGRATION_REGION") or DEFAULT_REGION,
+        run_id=os.environ.get("INTEGRATION_RUN_ID") or secrets.token_hex(4),
+        dd_api_key=_required("DD_API_KEY"),
+        extension_layer_version=(
+            os.environ.get("DD_EXTENSION_LAYER_VERSION") or "latest"
+        ).lower(),
+        existing_stack=existing_stack,
+        keep_stack=bool(existing_stack) or os.environ.get("KEEP_STACK") == "true",
+    )

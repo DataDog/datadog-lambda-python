@@ -43,3 +43,7 @@ node_modules
 yarn-lock.json
 
 .benchmarks
+
+# Integration test build artifacts
+tests/integration/.build/
+tests/integration/.aws-sam/

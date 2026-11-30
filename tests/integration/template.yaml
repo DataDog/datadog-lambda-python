@@ -1,0 +1,181 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: datadog-lambda-python integration tests (deployed by tests/integration/harness/stack.py)
+
+# The harness stages build artifacts under .build/ before deploying:
+#   .build/datadog_layer.zip       the layer built by scripts/build_layers.sh
+#   .build/requirements_layer/     tests/integration/requirements.txt, pip installed into python/
+
+Parameters:
+  RunId:
+    Type: String
+  Runtime:
+    Type: String  # e.g. python3.13
+  RuntimeKey:
+    Type: String  # e.g. python313, used in function names
+  Architecture:
+    Type: String
+    AllowedValues: [x86_64, arm64]
+  LambdaRoleArn:
+    Type: String
+  DdApiKey:
+    Type: String
+    NoEcho: true
+  MockIntakeApiKey:
+    Type: String
+    NoEcho: true
+    Description: Random per-run key. Extension functions send it, the mock intake requires it.
+  ExtensionLayerArn:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasExtension: !Not [!Equals [!Ref ExtensionLayerArn, ""]]
+
+Globals:
+  Function:
+    Runtime: !Ref Runtime
+    Architectures: [!Ref Architecture]
+    Timeout: 15
+    MemorySize: 1024
+    Tracing: PassThrough
+    CodeUri: functions/
+
+Resources:
+  DatadogLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub integration-tests-python-${RunId}-datadog
+      ContentUri: .build/datadog_layer.zip
+      CompatibleRuntimes: [!Ref Runtime]
+
+  RequirementsLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub integration-tests-python-${RunId}-requirements
+      ContentUri: .build/requirements_layer/
+      CompatibleRuntimes: [!Ref Runtime]
+
+  # ---------------------------------------------------------------------------
+  # Baseline: library only, no extension. Traces and metrics go to CloudWatch.
+  # ---------------------------------------------------------------------------
+
+  # Metrics flushed to logs
+  AsyncMetricsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !Ref LambdaRoleArn
+      FunctionName: !Sub integration-tests-python-${RunId}-async-metrics_${RuntimeKey}
+      Handler: baseline.handle
+      Layers: [!Ref DatadogLayer, !Ref RequirementsLayer]
+      Environment:
+        Variables:
+          DD_INTEGRATION_TEST: "true"
+          DD_TRACE_ENABLED: "true"
+          DD_TRACE_MANAGED_SERVICES: "true"
+          DD_COLD_START_TRACING: "false"
+          DD_SERVICE: integration-tests-python
+          DD_API_KEY: !Ref DdApiKey
+          DD_FLUSH_TO_LOG: "true"
+
+  AsyncMetricsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/integration-tests-python-${RunId}-async-metrics_${RuntimeKey}
+      RetentionInDays: 7
+
+  # Metrics sent to the Datadog API
+  SyncMetricsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !Ref LambdaRoleArn
+      FunctionName: !Sub integration-tests-python-${RunId}-sync-metrics_${RuntimeKey}
+      Handler: baseline.handle
+      Layers: [!Ref DatadogLayer, !Ref RequirementsLayer]
+      Environment:
+        Variables:
+          DD_INTEGRATION_TEST: "true"
+          DD_TRACE_ENABLED: "true"
+          DD_TRACE_MANAGED_SERVICES: "true"
+          DD_COLD_START_TRACING: "false"
+          DD_SERVICE: integration-tests-python
+          DD_API_KEY: !Ref DdApiKey
+
+  SyncMetricsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/integration-tests-python-${RunId}-sync-metrics_${RuntimeKey}
+      RetentionInDays: 7
+
+  # ---------------------------------------------------------------------------
+  # Mock intake: records every request the extension sends, as log lines.
+  # ---------------------------------------------------------------------------
+
+  MockIntakeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !Ref LambdaRoleArn
+      FunctionName: !Sub integration-tests-python-${RunId}-mock-intake
+      Handler: mock_intake.handle
+      MemorySize: 512
+      Timeout: 10
+      FunctionUrlConfig:
+        AuthType: NONE
+      Environment:
+        Variables:
+          MOCK_INTAKE_API_KEY: !Ref MockIntakeApiKey
+
+  MockIntakeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/integration-tests-python-${RunId}-mock-intake
+      RetentionInDays: 7
+
+  # ---------------------------------------------------------------------------
+  # Extension: library + Datadog Extension, all intake traffic to the mock.
+  # ---------------------------------------------------------------------------
+
+  ExtensionFunction:
+    Type: AWS::Serverless::Function
+    Condition: HasExtension
+    Properties:
+      Role: !Ref LambdaRoleArn
+      FunctionName: !Sub integration-tests-python-${RunId}-extension_${RuntimeKey}
+      Handler: baseline.handle
+      Layers: [!Ref DatadogLayer, !Ref RequirementsLayer, !Ref ExtensionLayerArn]
+      Environment:
+        Variables:
+          DD_TRACE_ENABLED: "true"
+          DD_TRACE_MANAGED_SERVICES: "true"
+          DD_COLD_START_TRACING: "false"
+          DD_SERVICE: integration-tests-python
+          # Never the real key: everything goes to the mock intake.
+          DD_API_KEY: !Ref MockIntakeApiKey
+          # Unresolvable site, so anything not redirected below fails instead of
+          # reaching a real Datadog intake.
+          DD_SITE: mock-intake.invalid
+          DD_DD_URL: !GetAtt MockIntakeFunctionUrl.FunctionUrl
+          DD_URL: !GetAtt MockIntakeFunctionUrl.FunctionUrl
+          DD_APM_DD_URL: !GetAtt MockIntakeFunctionUrl.FunctionUrl
+          DD_LOGS_CONFIG_LOGS_DD_URL: !GetAtt MockIntakeFunctionUrl.FunctionUrl
+          DD_SERVERLESS_FLUSH_STRATEGY: end
+
+  ExtensionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasExtension
+    Properties:
+      LogGroupName: !Sub /aws/lambda/integration-tests-python-${RunId}-extension_${RuntimeKey}
+      RetentionInDays: 7
+
+Outputs:
+  AsyncMetricsFunctionName:
+    Value: !Ref AsyncMetricsFunction
+  SyncMetricsFunctionName:
+    Value: !Ref SyncMetricsFunction
+  MockIntakeFunctionName:
+    Value: !Ref MockIntakeFunction
+  MockIntakeUrl:
+    Value: !GetAtt MockIntakeFunctionUrl.FunctionUrl
+  ExtensionFunctionName:
+    Condition: HasExtension
+    Value: !Ref ExtensionFunction

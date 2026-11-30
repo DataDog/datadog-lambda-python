@@ -40,6 +40,11 @@ We love pull requests. For new features, consider opening an issue to discuss th
    ```bash
    UPDATE_SNAPSHOTS=true DD_API_KEY=<your Datadog api key> ./scripts/run_integration_tests.sh
    ```
+1. The pytest integration suite in `tests/integration` (replacing the snapshot suite) deploys a SAM stack, so it needs the [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) (`pip install -r tests/integration/requirements-test.txt`):
+   ```bash
+   BUILD_LAYERS=true PYTHON_VERSION=3.13 ARCH=amd64 DD_API_KEY=<your Datadog api key> ./scripts/run_integration_pytest.sh
+   ```
+   The tests that use the Datadog Extension (with a mock intake) use the latest Extension layer; set `DD_EXTENSION_LAYER_VERSION` to pin a version, or to `none` to skip them. In CI this suite only runs in pipelines with `RUN_PYTEST_INTEGRATION_TESTS=true`. While iterating, set `KEEP_STACK=true` once, then `INTEGRATION_STACK_NAME=<stack>` to skip redeploying.
 1. Push to your fork and [submit a pull request][pr].
 
 [pr]: https://github.com/your-username/datadog-lambda-python/compare/DataDog:main...main

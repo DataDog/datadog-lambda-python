@@ -134,6 +134,38 @@ integration-test ({{ $runtime.name }}-{{ $runtime.arch }}):
     - RUNTIME_PARAM={{ $runtime.python_version }} ARCH={{ $runtime.arch }} ./scripts/run_integration_tests.sh
   retry: 2
 
+# Pytest + SAM replacement for the snapshot-based integration-test job above.
+# Opt-in: only runs when the pipeline has RUN_PYTEST_INTEGRATION_TESTS=true (set it
+# when running a pipeline, or as a CI/CD variable). Non-blocking until it has been
+# green for a while; then the old job is removed.
+integration-test-pytest ({{ $runtime.name }}-{{ $runtime.arch }}):
+  stage: test
+  tags: ["arch:amd64"]
+  image: registry.ddbuild.io/images/docker:29.4.0-noble-py3
+  allow_failure: true
+  rules:
+    - if: '$RUN_PYTEST_INTEGRATION_TESTS != "true"'
+      when: never
+    - if: '$SKIP_E2E_TESTS == "true"'
+      when: never
+    - when: on_success
+  needs:
+    - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
+  dependencies:
+    - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
+  before_script:
+    - *install-python-tools
+    - EXTERNAL_ID_NAME=integration-test-externalid ROLE_TO_ASSUME=sandbox-integration-test-deployer AWS_ACCOUNT=425362996713 source ./ci/get_secrets.sh
+    - pip install -r tests/integration/requirements-test.txt
+  script:
+    # Uses the latest Datadog Extension unless DD_EXTENSION_LAYER_VERSION pins one.
+    - PYTHON_VERSION={{ $runtime.python_version }} ARCH={{ $runtime.arch }} ./scripts/run_integration_pytest.sh --junitxml=integration-junit.xml
+  artifacts:
+    when: always
+    reports:
+      junit: tests/integration/integration-junit.xml
+  retry: 1
+
 sign-layer ({{ $runtime.name }}-{{ $runtime.arch }}):
   stage: sign
   tags: ["arch:amd64"]

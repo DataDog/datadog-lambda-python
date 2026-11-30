@@ -1,0 +1,167 @@
+"""Offline tests for the integration test harness parsers (no AWS needed)."""
+
+import base64
+import gzip
+import json
+import re
+from pathlib import Path
+
+from tests.integration.harness.intake import MARKER, decompress, parse_requests
+from tests.integration.harness.logs import parse_id, parse_report, split_invocations
+
+SNAPSHOTS = Path(__file__).parent / "integration" / "snapshots" / "logs"
+
+RID_1 = "11111111-1111-1111-1111-111111111111"
+RID_2 = "22222222-2222-2222-2222-222222222222"
+
+
+def _span(name, trace_id, span_id, parent_id, **meta):
+    return {
+        "name": name,
+        "service": "svc",
+        "resource": name,
+        "trace_id": "%016X" % trace_id,
+        "span_id": "%016X" % span_id,
+        "parent_id": "%016X" % parent_id,
+        "meta": meta,
+        "metrics": {},
+        "error": 0,
+    }
+
+
+def _stream():
+    trace = {"traces": [[_span("aws.lambda", 0xAB, 0x2, 0x1, cold_start="true")]]}
+    return [
+        "INIT_START Runtime Version: python:3.13.v20\tRuntime Version ARN: arn:aws:lambda:...\n",
+        "init message\n",
+        "START RequestId: %s Version: $LATEST\n" % RID_1,
+        json.dumps(
+            {"m": "hello.dog", "v": 1, "e": 1700000000, "t": ["team:serverless"]}
+        )
+        + "\n",
+        json.dumps(trace) + "\n",
+        'HTTP GET https://datadoghq.com/ Headers: ["Accept:*/*","traceparent:00-0000000000000000000000000000ab-0000000000000002-01"] Data: {}\n',
+        "END RequestId: %s\n" % RID_1,
+        "REPORT RequestId: %s\tDuration: 12.34 ms\tBilled Duration: 13 ms\tMemory Size: 1024 MB\t"
+        "Max Memory Used: 80 MB\tInit Duration: 456.78 ms\t\n" % RID_1,
+        "START RequestId: %s Version: $LATEST\n" % RID_2,
+        "[ERROR]\t2024-01-01T00:00:00Z\t%s\tsomething broke\n" % RID_2,
+        "END RequestId: %s\n" % RID_2,
+    ]
+
+
+def test_split_invocations_groups_by_request_id():
+    invs = split_invocations(_stream())
+    assert set(invs) == {RID_1, RID_2}
+
+    first = invs[RID_1]
+    assert first.complete
+    assert first.init_lines[0].startswith("INIT_START")
+    assert [s.name for s in first.spans] == ["aws.lambda"]
+    assert first.spans[0].trace_id == 0xAB
+    assert first.spans[0].parent_id == 0x1
+    assert first.spans[0].meta["cold_start"] == "true"
+    assert [(m.name, m.value, m.tag("team")) for m in first.metrics] == [
+        ("hello.dog", 1, "serverless")
+    ]
+    assert first.http_requests[0].headers["traceparent"].startswith("00-")
+    assert first.http_requests[0].data == {}
+    assert first.report.init_duration_ms == 456.78
+    assert first.error_lines() == []
+
+    second = invs[RID_2]
+    assert not second.complete  # no REPORT yet
+    assert second.init_lines == []
+    assert len(second.error_lines()) == 1
+
+
+def test_parse_report_without_init_duration():
+    report = parse_report(
+        "REPORT RequestId: %s\tDuration: 1.00 ms\tBilled Duration: 2 ms\t" % RID_1
+    )
+    assert report.duration_ms == 1.0
+    assert report.init_duration_ms is None
+
+
+def test_parse_id():
+    assert parse_id("00000000000000FF") == 255
+    assert parse_id(7) == 7
+
+
+def _snapshot_as_cloudwatch_lines(path):
+    """Turn a normalized, pretty-printed snapshot back into one-line-per-event
+    CloudWatch output, with synthetic request IDs."""
+    out, buf, n = [], [], 0
+    for line in path.read_text().splitlines():
+        if buf:
+            buf.append(line)
+            if line == "}":
+                out.append(" ".join(buf))
+                buf = []
+        elif line == "{":
+            buf = [line]
+        elif line == "START":
+            n += 1
+            out.append(
+                "START RequestId: %08d-0000-0000-0000-000000000000 Version: $LATEST" % n
+            )
+        elif line.startswith("END "):
+            out.append("END RequestId: %08d-0000-0000-0000-000000000000" % n)
+            out.append(
+                "REPORT RequestId: %08d-0000-0000-0000-000000000000\tDuration: 1.00 ms"
+                % n
+            )
+        else:
+            out.append(line)
+    # Normalized numbers ("e": XXXX) are not valid JSON; quote them.
+    return [re.sub(r'(": )XXXX(?=[ ,}\]])', r'\1"XXXX"', line) for line in out]
+
+
+def test_parses_real_snapshot_output():
+    lines = _snapshot_as_cloudwatch_lines(SNAPSHOTS / "async-metrics_python313.log")
+    invs = split_invocations(lines)
+    assert len(invs) == 10
+    for inv in invs.values():
+        assert len(inv.spans_named("aws.lambda")) == 1
+        assert len(inv.spans_named("requests.request")) == 2
+        assert inv.metrics_named("hello.dog")
+        # The old sed normalization truncates HTTP lines before "Data:", so they
+        # are not checked here; test_split_invocations_groups_by_request_id is.
+
+
+def _intake_line(request_id, chunk, chunks, body_b64, **extra):
+    record = {
+        "id": request_id,
+        "method": "POST",
+        "path": "//api/v0.2/traces",
+        "query": "",
+        "headers": {"content-encoding": "gzip"},
+        "chunk": chunk,
+        "chunks": chunks,
+        "body_b64": body_b64,
+    }
+    record.update(extra)
+    return "2024-01-01T00:00:00Z\trequest-id\tINFO\t" + MARKER + json.dumps(record)
+
+
+def test_parse_intake_requests_reassembles_chunks():
+    body = gzip.compress(b"payload-with-function-name")
+    b64 = base64.b64encode(body).decode()
+    half = len(b64) // 2
+    lines = [
+        "unrelated line",
+        _intake_line("a", 1, 2, b64[half:]),
+        _intake_line("a", 0, 2, b64[:half]),
+        _intake_line("b", 0, 2, b64[:half]),  # incomplete, dropped
+    ]
+    requests = parse_requests(lines)
+    assert [r.id for r in requests] == ["a"]
+    assert requests[0].normalized_path == "/api/v0.2/traces"
+    assert requests[0].body == b"payload-with-function-name"
+
+
+def test_decompress_identity_and_deflate():
+    import zlib
+
+    assert decompress(b"x", "") == b"x"
+    assert decompress(zlib.compress(b"x"), "deflate") == b"x"
