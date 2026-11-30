@@ -43,16 +43,19 @@ def intake_requests(run_settings, stack, extension_function):
     try:
         return aws.wait_for_intake(run_settings.region, extension_function, done)
     except TimeoutError:
-        # Show what did arrive, to tell "no traffic" apart from "unexpected paths".
+        # Show what did arrive, and what the extension logged about it.
         seen = aws.wait_for_intake(
-            run_settings.region,
-            extension_function,
-            lambda r: True,
-            timeout_s=0,
+            run_settings.region, extension_function, lambda r: True, timeout_s=0
         )
+        problems = [
+            line.rstrip()
+            for line in aws.read_log_lines(run_settings.region, extension_function)
+            if "DD_EXTENSION" in line and ("ERROR" in line or "WARN" in line)
+        ]
         pytest.fail(
-            "mock intake never got traces and metrics; saw paths %r"
-            % sorted({r.normalized_path for r in seen})
+            "mock intake never got traces and metrics; saw paths %r\n"
+            "extension warnings/errors (last 30):\n%s"
+            % (sorted({r.normalized_path for r in seen}), "\n".join(problems[-30:]))
         )
 
 

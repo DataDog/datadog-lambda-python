@@ -153,7 +153,6 @@ def test_function_span(case, run_settings):
     assert span.meta["function_arn"].endswith(":function:" + inv.function_name.lower())
     assert span.meta["function_version"] == "$LATEST"
     assert span.meta["request_id"] == inv.request_id
-    assert span.meta["language"] == "python"
     assert span.meta.get("function_trigger.event_source") == expected["event_source"]
 
 
@@ -165,6 +164,8 @@ def test_inferred_span(case):
 
     if expected is None:
         assert inferred == []
+        # Without an inferred span, aws.lambda is the trace's local root.
+        assert function_span.meta["language"] == "python"
         return
 
     name, service, resource, synchronicity = expected
@@ -173,6 +174,8 @@ def test_inferred_span(case):
     assert (span.name, span.service, span.resource) == (name, service, resource)
     assert span.meta["_inferred_span.synchronicity"] == synchronicity
     assert span.meta["_inferred_span.tag_source"] == "self"
+    # ddtrace tags the local root span, which is the inferred span here.
+    assert span.meta["language"] == "python"
     # The inferred span is the parent of the function span, in the same trace.
     assert function_span.parent_id == span.span_id
     assert function_span.trace_id == span.trace_id
@@ -187,19 +190,26 @@ def test_http_client_spans(case):
         if s.meta.get("http.method") == "GET"
     ]
     # The handler calls https://datadoghq.com, which redirects to www.
-    assert sorted(s.meta["http.url"] for s in gets) == [
-        "https://datadoghq.com/",
-        "https://www.datadoghq.com/",
-    ]
+    by_url = {s.meta["http.url"]: s for s in gets}
+    assert sorted(by_url) == ["https://datadoghq.com/", "https://www.datadoghq.com/"]
+    first, redirect = (
+        by_url["https://datadoghq.com/"],
+        by_url["https://www.datadoghq.com/"],
+    )
+    # requests follows the redirect inside the first send(), so the redirected
+    # request's span is a child of the first request's span.
+    assert first.parent_id == function_span.span_id
+    assert redirect.parent_id == first.span_id
     for span in gets:
         assert span.trace_id == function_span.trace_id
-        assert span.parent_id == function_span.span_id
         assert span.meta["span.kind"] == "client"
-        assert span.meta["http.status_code"] == "200"
+    assert redirect.meta["http.status_code"] == "200"
 
     # Trace context is propagated on the outgoing request.
-    first = next(r for r in inv.logs.http_requests if r.url == "https://datadoghq.com/")
-    trace_id_hex = first.headers["traceparent"].split("-")[1]
+    request = next(
+        r for r in inv.logs.http_requests if r.url == "https://datadoghq.com/"
+    )
+    trace_id_hex = request.headers["traceparent"].split("-")[1]
     assert int(trace_id_hex[-16:], 16) == function_span.trace_id
 
 

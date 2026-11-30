@@ -145,13 +145,19 @@ Resources:
           DD_SERVICE: integration-tests-python
           # Never the real key: everything goes to the mock intake.
           DD_API_KEY: !Ref MockIntakeApiKey
-          # Unresolvable site, so anything not redirected below fails instead of
-          # reaching a real Datadog intake.
-          DD_SITE: mock-intake.invalid
+          # Same base env as the extension's own fake-intake tests
+          # (datadog-lambda-extension bottlecap/tests/HARNESS.md):
+          DD_SITE: datadoghq.com
           DD_DD_URL: http://127.0.0.1:18080
           DD_URL: http://127.0.0.1:18080
           DD_APM_DD_URL: http://127.0.0.1:18080
           DD_LOGS_CONFIG_LOGS_DD_URL: http://127.0.0.1:18080
+          # The mock speaks HTTP/1.1; the default client uses h2 prior knowledge.
+          DD_HTTP_PROTOCOL: http1
+          # Anything still sent over https (trace stats follow DD_SITE) goes to a
+          # closed port and fails at once instead of reaching a real intake.
+          DD_PROXY_HTTPS: http://127.0.0.1:1
+          DD_LOG_LEVEL: debug
           DD_SERVERLESS_FLUSH_STRATEGY: end
 
   ExtensionLogGroup:

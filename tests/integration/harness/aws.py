@@ -364,6 +364,12 @@ def _read_log_group(logs_client, log_group: str) -> Dict[str, List[str]]:
     return streams
 
 
+def read_log_lines(region: str, function_name: str) -> List[str]:
+    """Every log line of a function, stream by stream."""
+    streams = _read_log_group(_client("logs", region), "/aws/lambda/" + function_name)
+    return [line for lines in streams.values() for line in lines]
+
+
 def _poll(
     fetch: Callable[[], Any], done: Callable[[Any], bool], timeout_s: float, what: str
 ) -> Any:
