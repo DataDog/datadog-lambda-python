@@ -15,6 +15,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+from . import requirements as requirements_mod
 from . import settings as settings_mod
 from .intake import IntakeRequest, parse_requests
 from .logs import InvocationLogs, split_invocations
@@ -44,6 +45,13 @@ def stage_artifacts(s: settings_mod.Settings) -> None:
     BUILD_DIR.mkdir(parents=True)
     shutil.copy(s.layer_zip, BUILD_DIR / "datadog_layer.zip")
 
+    # pip would evaluate markers against CI's Python, not the target runtime.
+    requirements = BUILD_DIR / "requirements.txt"
+    source = (settings_mod.INTEGRATION_DIR / "requirements.txt").read_text()
+    resolved = requirements_mod.resolve(source.splitlines(), s.python_version, s.arch)
+    requirements.write_text("\n".join(resolved) + "\n")
+    print("Requirements layer for %s: %s" % (s.runtime, ", ".join(resolved)))
+
     platform = "manylinux2014_" + ("x86_64" if s.arch == "amd64" else "aarch64")
     subprocess.run(
         [
@@ -61,7 +69,7 @@ def stage_artifacts(s: settings_mod.Settings) -> None:
             "--python-version",
             s.python_version,
             "-r",
-            str(settings_mod.INTEGRATION_DIR / "requirements.txt"),
+            str(requirements),
             "-t",
             str(BUILD_DIR / "requirements_layer" / "python"),
         ],

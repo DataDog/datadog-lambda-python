@@ -41,17 +41,21 @@ def run_settings() -> settings_mod.Settings:
 
 
 @pytest.fixture(scope="session")
-def stack(run_settings) -> Dict[str, str]:
+def stack(request, run_settings) -> Dict[str, str]:
     """Deploy the stack and return its outputs."""
     s = run_settings
-    print("Integration test stack: %s" % s.stack_name)
     if not s.existing_stack:
-        try:
-            aws.deploy(s, mock_intake_api_key=secrets.token_hex(16))
-        except Exception:
-            if not s.keep_stack:
-                aws.delete(s)
-            raise
+        # Stream deploy output (pip, sam) live instead of capturing it.
+        capture = request.config.pluginmanager.getplugin("capturemanager")
+        with capture.global_and_fixture_disabled():
+            print("\nIntegration test stack: %s" % s.stack_name, flush=True)
+            try:
+                aws.deploy(s, mock_intake_api_key=secrets.token_hex(16))
+            except Exception as e:
+                if not s.keep_stack:
+                    aws.delete(s)
+                # Every test needs the stack; stop with one error, not one per test.
+                pytest.exit("Deploying %s failed: %s" % (s.stack_name, e), returncode=1)
     try:
         yield aws.stack_outputs(s)
     finally:

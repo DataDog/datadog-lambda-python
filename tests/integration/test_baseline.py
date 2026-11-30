@@ -6,6 +6,8 @@ scripts/run_integration_tests.sh with assertions on the parsed output.
 
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
 import pytest
 
 from .conftest import BASELINE_FUNCTIONS, EVENT_NAMES, load_event
@@ -238,7 +240,11 @@ def test_custom_metrics(case):
             assert len(metrics) == 1, name
             assert metrics[0].value == value
             assert set(tags) <= set(metrics[0].tags)
-        assert not [r for r in inv.logs.http_requests if "api.datadoghq.com" in r.url]
+        assert not [
+            r
+            for r in inv.logs.http_requests
+            if urlparse(r.url).hostname == "api.datadoghq.com"
+        ]
         return
 
     # Sync: not in the logs, POSTed to the distribution points API instead.

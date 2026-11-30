@@ -165,3 +165,30 @@ def test_decompress_identity_and_deflate():
 
     assert decompress(b"x", "") == b"x"
     assert decompress(zlib.compress(b"x"), "deflate") == b"x"
+
+
+def test_requirements_markers_resolved_for_target_runtime():
+    from tests.integration.harness.requirements import resolve
+
+    source = (Path(__file__).parent / "integration" / "requirements.txt").read_text()
+    lines = source.splitlines()
+    assert "requests==2.32.4" in resolve(lines, "3.8", "amd64")
+    assert "requests==2.33.1" not in resolve(lines, "3.8", "amd64")
+    assert "requests==2.33.1" in resolve(lines, "3.13", "arm64")
+    assert all(";" not in r for r in resolve(lines, "3.13", "arm64"))
+
+
+def test_settings_repr_hides_api_key():
+    from tests.integration.harness.settings import Settings
+
+    s = Settings(
+        python_version="3.13",
+        arch="amd64",
+        region="eu-west-1",
+        run_id="abcd",
+        dd_api_key="super-secret-key",
+        extension_layer_version="latest",
+        existing_stack=None,
+        keep_stack=False,
+    )
+    assert "super-secret-key" not in repr(s)

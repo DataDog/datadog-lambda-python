@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -35,7 +35,8 @@ class Settings:
     arch: str  # "amd64" | "arm64"
     region: str
     run_id: str
-    dd_api_key: str
+    # repr=False: pytest prints fixture values in failure tracebacks.
+    dd_api_key: str = field(repr=False)
     # A layer version number, "latest" (resolved at deploy time), or "none" to
     # deploy without the extension function.
     extension_layer_version: str
