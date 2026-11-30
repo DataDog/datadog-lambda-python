@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import boto3
 from botocore.config import Config
@@ -77,13 +77,6 @@ def stage_artifacts(s: settings_mod.Settings) -> None:
     )
 
 
-def _redact(text: str, secrets: Iterable[str]) -> str:
-    for secret in secrets:
-        if secret:
-            text = text.replace(secret, "****")
-    return text
-
-
 def _layer_version_exists(lambda_client, arn: str) -> bool:
     try:
         lambda_client.get_layer_version_by_arn(Arn=arn)
@@ -138,9 +131,79 @@ def extension_layer_arn(s: settings_mod.Settings) -> Optional[str]:
     return "%s:%s" % (s.extension_layer_base_arn, version)
 
 
+# CloudFormation's TemplateBody limit; larger templates go through S3.
+_MAX_TEMPLATE_BODY = 51200
+
+
+def package(s: settings_mod.Settings) -> dict:
+    """Upload code and layers to S3 and return the packaged SAM template."""
+    from samtranslator.yaml_helper import yaml_parse
+
+    packaged = BUILD_DIR / "packaged.yaml"
+    subprocess.run(
+        [
+            "sam",
+            "package",
+            "--template-file",
+            str(settings_mod.INTEGRATION_DIR / "template.yaml"),
+            "--s3-bucket",
+            settings_mod.DEPLOYMENT_BUCKET,
+            "--s3-prefix",
+            s.stack_name,
+            "--region",
+            s.region,
+            "--output-template-file",
+            str(packaged),
+        ],
+        cwd=str(settings_mod.INTEGRATION_DIR),
+        env=dict(os.environ, SAM_CLI_TELEMETRY="0"),
+        check=True,
+    )
+    return yaml_parse(packaged.read_text())
+
+
+def translate(sam_template: dict, region: str) -> dict:
+    """Expand the SAM transform locally into plain CloudFormation.
+
+    The CI deployer role may not use the Serverless transform (that needs
+    cloudformation:CreateChangeSet on the transform), so the stack is created
+    from the expanded template instead. No parameter values are passed: Refs
+    stay in the template and CloudFormation resolves them, so secrets are never
+    written into it.
+    """
+    from samtranslator.parser.parser import Parser
+    from samtranslator.translator.translator import Translator
+
+    translator = Translator(
+        managed_policy_map={},
+        sam_parser=Parser(),
+        boto_session=boto3.Session(region_name=region),
+    )
+    return translator.translate(
+        sam_template, parameter_values={}, get_managed_policy_map=lambda: {}
+    )
+
+
+def _print_stack_failures(cfn, stack_name: str) -> None:
+    try:
+        events = cfn.describe_stack_events(StackName=stack_name)["StackEvents"]
+    except ClientError:
+        return
+    for e in reversed(events):
+        if e["ResourceStatus"].endswith("_FAILED"):
+            print(
+                "  %s %s: %s"
+                % (
+                    e["LogicalResourceId"],
+                    e["ResourceStatus"],
+                    e.get("ResourceStatusReason", ""),
+                )
+            )
+
+
 def deploy(s: settings_mod.Settings, mock_intake_api_key: str) -> None:
     stage_artifacts(s)
-    overrides = {
+    parameters = {
         "RunId": s.run_id,
         "Runtime": s.runtime,
         "RuntimeKey": s.runtime_key,
@@ -150,41 +213,44 @@ def deploy(s: settings_mod.Settings, mock_intake_api_key: str) -> None:
         "MockIntakeApiKey": mock_intake_api_key,
         "ExtensionLayerArn": extension_layer_arn(s) or "",
     }
-    cmd = [
-        "sam",
-        "deploy",
-        "--template-file",
-        str(settings_mod.INTEGRATION_DIR / "template.yaml"),
-        "--stack-name",
-        s.stack_name,
-        "--region",
-        s.region,
-        "--s3-bucket",
-        settings_mod.DEPLOYMENT_BUCKET,
-        "--s3-prefix",
-        s.stack_name,
-        "--capabilities",
-        "CAPABILITY_IAM",
-        "--no-confirm-changeset",
-        "--no-fail-on-empty-changeset",
-        "--parameter-overrides",
-    ] + ["%s=%s" % (k, v) for k, v in overrides.items()]
+    template = translate(package(s), s.region)
+    body = json.dumps(template)
+    (BUILD_DIR / "cloudformation.json").write_text(json.dumps(template, indent=2))
 
-    # sam prints parameter overrides, so never let its output through unredacted.
-    env = dict(os.environ, SAM_CLI_TELEMETRY="0")
-    proc = subprocess.Popen(
-        cmd,
-        env=env,
-        cwd=str(settings_mod.INTEGRATION_DIR),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        sys.stdout.write(_redact(line, [s.dd_api_key, mock_intake_api_key]))
-    if proc.wait() != 0:
-        raise RuntimeError("sam deploy failed for stack %s" % s.stack_name)
+    cfn = _client("cloudformation", s.region)
+    kwargs = {
+        "StackName": s.stack_name,
+        "Parameters": [
+            {"ParameterKey": k, "ParameterValue": v} for k, v in parameters.items()
+        ],
+        # Keep failed resources around long enough to report why they failed;
+        # the caller deletes the stack afterwards.
+        "OnFailure": "DO_NOTHING",
+    }
+    if len(body.encode("utf-8")) <= _MAX_TEMPLATE_BODY:
+        kwargs["TemplateBody"] = body
+    else:
+        key = "%s/cloudformation.json" % s.stack_name
+        _client("s3", s.region).put_object(
+            Bucket=settings_mod.DEPLOYMENT_BUCKET, Key=key, Body=body.encode("utf-8")
+        )
+        kwargs["TemplateURL"] = "https://%s.s3.%s.amazonaws.com/%s" % (
+            settings_mod.DEPLOYMENT_BUCKET,
+            s.region,
+            key,
+        )
+
+    print("Creating stack %s" % s.stack_name, flush=True)
+    cfn.create_stack(**kwargs)
+    try:
+        cfn.get_waiter("stack_create_complete").wait(
+            StackName=s.stack_name, WaiterConfig={"Delay": 10, "MaxAttempts": 90}
+        )
+    except Exception:
+        print("Stack %s failed to create:" % s.stack_name)
+        _print_stack_failures(cfn, s.stack_name)
+        raise RuntimeError("creating stack %s failed" % s.stack_name)
+    print("Stack %s created" % s.stack_name, flush=True)
 
 
 def stack_outputs(s: settings_mod.Settings) -> Dict[str, str]:

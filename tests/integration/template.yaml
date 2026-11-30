@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: datadog-lambda-python integration tests (deployed by tests/integration/harness/stack.py)
+Description: datadog-lambda-python integration tests (deployed by tests/integration/harness/aws.py)
 
 # The harness stages build artifacts under .build/ before deploying:
 #   .build/datadog_layer.zip       the layer built by scripts/build_layers.sh
