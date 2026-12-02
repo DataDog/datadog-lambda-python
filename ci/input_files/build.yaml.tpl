@@ -26,6 +26,13 @@ default:
   - /opt/ci-python-tools/bin/pip install awscli
   - export PATH="/opt/ci-python-tools/bin:$PATH"
 
+# aws-sam-cli and awscli pin incompatible botocore versions, so the integration
+# test dependencies get their own venv, ahead of the awscli one on PATH.
+.install-integration-test-deps: &install-integration-test-deps
+  - python3 -m venv /opt/integration-test-venv
+  - /opt/integration-test-venv/bin/pip install -r tests/integration/requirements-test.txt
+  - export PATH="/opt/integration-test-venv/bin:$PATH"
+
 # This is for serverless framework
 .install-node: &install-node
   - apt-get update
@@ -138,6 +145,10 @@ integration-test ({{ $runtime.name }}-{{ $runtime.arch }}):
 # Opt-in: only runs when the pipeline has RUN_PYTEST_INTEGRATION_TESTS=true (set it
 # when running a pipeline, or as a CI/CD variable). Non-blocking until it has been
 # green for a while; then the old job is removed.
+#
+# Two jobs per runtime, so an Extension release cannot fail the library tests:
+#   integration-test-pytest            the library alone (no Extension layer)
+#   integration-test-pytest-extension  the library with the Datadog Extension layer
 integration-test-pytest ({{ $runtime.name }}-{{ $runtime.arch }}):
   stage: test
   tags: ["arch:amd64"]
@@ -153,12 +164,14 @@ integration-test-pytest ({{ $runtime.name }}-{{ $runtime.arch }}):
     - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
   dependencies:
     - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
+  variables:
+    # No Extension layer: skips the tests marked "extension".
+    DD_EXTENSION_LAYER_VERSION: "none"
   before_script:
     - *install-python-tools
     - EXTERNAL_ID_NAME=integration-test-externalid ROLE_TO_ASSUME=sandbox-integration-test-deployer AWS_ACCOUNT=425362996713 source ./ci/get_secrets.sh
-    - pip install -r tests/integration/requirements-test.txt
+    - *install-integration-test-deps
   script:
-    # Uses the latest Datadog Extension unless DD_EXTENSION_LAYER_VERSION pins one.
     - PYTHON_VERSION={{ $runtime.python_version }} ARCH={{ $runtime.arch }} ./scripts/run_integration_pytest.sh --junitxml=integration-junit.xml
   artifacts:
     when: always
@@ -167,6 +180,37 @@ integration-test-pytest ({{ $runtime.name }}-{{ $runtime.arch }}):
       - tests/integration/expected/
     reports:
       junit: tests/integration/integration-junit.xml
+  retry: 1
+
+integration-test-pytest-extension ({{ $runtime.name }}-{{ $runtime.arch }}):
+  stage: test
+  tags: ["arch:amd64"]
+  image: registry.ddbuild.io/images/docker:29.4.0-noble-py3
+  allow_failure: true
+  rules:
+    - if: '$RUN_PYTEST_INTEGRATION_TESTS != "true"'
+      when: never
+    - if: '$SKIP_E2E_TESTS == "true"'
+      when: never
+    - when: on_success
+  needs:
+    - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
+  dependencies:
+    - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
+  variables:
+    # A layer version number, or "latest". Set PYTEST_EXTENSION_LAYER_VERSION in
+    # .gitlab-ci.yml to pin it.
+    DD_EXTENSION_LAYER_VERSION: $PYTEST_EXTENSION_LAYER_VERSION
+  before_script:
+    - *install-python-tools
+    - EXTERNAL_ID_NAME=integration-test-externalid ROLE_TO_ASSUME=sandbox-integration-test-deployer AWS_ACCOUNT=425362996713 source ./ci/get_secrets.sh
+    - *install-integration-test-deps
+  script:
+    - PYTHON_VERSION={{ $runtime.python_version }} ARCH={{ $runtime.arch }} ./scripts/run_integration_pytest.sh -m extension --junitxml=integration-extension-junit.xml
+  artifacts:
+    when: always
+    reports:
+      junit: tests/integration/integration-extension-junit.xml
   retry: 1
 
 sign-layer ({{ $runtime.name }}-{{ $runtime.arch }}):

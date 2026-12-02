@@ -3,6 +3,9 @@ variables:
   # Opt-in pytest integration suite (integration-test-pytest jobs).
   # TODO(APMSVLS-728): set back to "false" before merging.
   RUN_PYTEST_INTEGRATION_TESTS: "true"
+  # Datadog Extension layer version for the integration-test-pytest-extension jobs:
+  # a version number, or "latest". Pin a number so Extension releases cannot change results.
+  PYTEST_EXTENSION_LAYER_VERSION: "latest"
 
 stages:
   - pre 

@@ -52,8 +52,17 @@ def stack(request, run_settings) -> Dict[str, str]:
             try:
                 aws.deploy(s, mock_intake_api_key=secrets.token_hex(16))
             except Exception as e:
+                # Report the deploy error first: a failing cleanup must not hide it.
+                print("Deploying %s failed: %s" % (s.stack_name, e), flush=True)
                 if not s.keep_stack:
-                    aws.delete(s)
+                    try:
+                        aws.delete(s)
+                    except Exception as cleanup_error:
+                        print(
+                            "Deleting %s also failed, delete it manually: %s"
+                            % (s.stack_name, cleanup_error),
+                            flush=True,
+                        )
                 # Every test needs the stack; stop with one error, not one per test.
                 pytest.exit("Deploying %s failed: %s" % (s.stack_name, e), returncode=1)
     try:

@@ -160,7 +160,10 @@ def _traceparent(v: str) -> str:
 
 def _tracestate(v: str) -> str:
     v = re.sub(r"\bp:[0-9a-f]{16}\b", "p:<span_id>", v)
-    return re.sub(r"\bt\.tid:[0-9a-f]{16}\b", "t.tid:<hex>", v)
+    v = re.sub(r"\bt\.tid:[0-9a-f]{16}\b", "t.tid:<hex>", v)
+    # OpenTelemetry random value (W3C trace context level 2), set by ddtrace on
+    # Python 3.10+. Random per trace; the threshold ("th") is stable, so it stays.
+    return re.sub(r"\bot=rv:[0-9a-f]{14}\b", "ot=rv:<hex>", v)
 
 
 def _digits(placeholder: str):

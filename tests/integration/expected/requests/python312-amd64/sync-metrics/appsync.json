@@ -88,7 +88,7 @@
       "DD-API-KEY": "<redacted>",
       "User-Agent": "datadogpy/X (python X; os linux; arch <arch>)",
       "traceparent": "00-<trace_id>-<span_id>-01",
-      "tracestate": "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>,ot=rv:ff2953cb2e936c;th:0",
+      "tracestate": "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>,ot=rv:<hex>;th:0",
       "x-datadog-parent-id": "<id>",
       "x-datadog-sampling-priority": "1",
       "x-datadog-tags": "_dd.p.dm=-0,_dd.p.tid=<hex>",

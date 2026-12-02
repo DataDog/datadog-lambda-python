@@ -322,6 +322,21 @@ def test_normalize_requests_checks_header_formats():
     headers = out["https://datadoghq.com/"]["headers"]
     assert headers["traceparent"] == "00-<trace_id>-<span_id>-01"
     assert headers["tracestate"] == "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>"
+    # The OpenTelemetry random value differs for every trace.
+    with_rv = HttpRequest(
+        "GET",
+        "https://rv/",
+        {
+            "tracestate": "dd=p:%s;s:1;t.dm:-0;t.tid:%s,ot=rv:c3fce776e0eb44;th:0"
+            % ("b" * 16, "c" * 16)
+        },
+        {},
+    )
+    rv_headers = normalize_requests([with_rv], _ctx())[0]["headers"]
+    assert (
+        rv_headers["tracestate"]
+        == "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>,ot=rv:<hex>;th:0"
+    )
     assert headers["User-Agent"] == "datadogpy/X (python X; os linux; arch <arch>)"
     assert headers["DD-API-KEY"] == "<redacted>"
     assert headers["Content-Length"] == "<n>"
