@@ -234,3 +234,210 @@ def test_mock_intake_extension_records_requests(capsys):
         ("POST", "/api/v0.2/traces", "a=b")
     ]
     assert requests[0].body == b"x" * 400000
+
+
+def _ctx():
+    from tests.integration.harness.snapshots import Context
+
+    return Context(
+        function_name="integration-tests-python-ab12cd34-sync-metrics_python313",
+        request_id=RID_1,
+        account_id="123456789012",
+        runtime="python3.13",
+        runtime_key="python313",
+    )
+
+
+def test_normalize_spans_keeps_structure_and_hides_run_values():
+    from tests.integration.harness.snapshots import normalize_spans
+
+    fn = _ctx().function_name
+    root = _span("aws.apigateway", 1, 10, 0)
+    root["resource"] = "GET /"
+    lam = _span(
+        "aws.lambda",
+        1,
+        11,
+        10,
+        request_id=RID_1,
+        function_arn="arn:aws:lambda:eu-west-1:123456789012:function:" + fn,
+        **{"runtime-id": "c0ffee", "datadog_lambda": "8.130.0", "cold_start": "true"}
+    )
+    lam["resource"] = fn
+    lam["metrics"] = {"process_id": 42, "_dd.top_level": 1}
+    req = _span("requests.request", 1, 12, 11, **{"http.url": "https://x/"})
+    req["meta"]["http.useragent"] = "python-requests/2.33.1"
+
+    spans = normalize_spans([req, lam, root], _ctx())
+    by_name = {s["name"]: s for s in spans}
+    assert by_name["aws.apigateway"]["parent"] is None
+    assert by_name["aws.lambda"]["parent"] == "aws.apigateway GET /"
+    assert by_name["requests.request"]["parent"] == "aws.lambda <function_name>"
+    meta = by_name["aws.lambda"]["meta"]
+    assert meta["request_id"] == "<request_id>"
+    assert meta["function_arn"] == (
+        "arn:aws:lambda:eu-west-1:<account_id>:function:<function_name>"
+    )
+    assert meta["runtime-id"] == "<uuid>"
+    assert meta["datadog_lambda"] == "<version>"
+    assert meta["cold_start"] == "true"  # compared exactly
+    assert by_name["aws.lambda"]["metrics"] == {
+        "process_id": "<pid>",
+        "_dd.top_level": 1,
+    }
+    assert by_name["requests.request"]["meta"]["http.useragent"] == (
+        "python-requests/X"
+    )
+    assert (
+        "span_id" not in by_name["aws.lambda"] and "start" not in by_name["aws.lambda"]
+    )
+
+
+def test_normalize_requests_checks_header_formats():
+    from tests.integration.harness.logs import HttpRequest
+    from tests.integration.harness.snapshots import normalize_requests
+
+    good = HttpRequest(
+        method="GET",
+        url="https://datadoghq.com/",
+        headers={
+            "traceparent": "00-" + "a" * 32 + "-" + "b" * 16 + "-01",
+            "tracestate": "dd=p:" + "b" * 16 + ";s:1;t.dm:-0;t.tid:" + "c" * 16,
+            "User-Agent": "datadogpy/0.52.0 (python 3.13.1; os linux; arch x86_64)",
+            "DD-API-KEY": "secret",
+            "Content-Length": "123",
+        },
+        data={
+            "series": [
+                {
+                    "metric": "hello.dog",
+                    "points": [[1700000000, [1]]],
+                    "tags": ["dd_lambda_layer:datadog-python313_8.130.0.dev0"],
+                }
+            ]
+        },
+    )
+    bad = HttpRequest("GET", "https://x/", {"traceparent": "garbage"}, {})
+    out = {r["url"]: r for r in normalize_requests([good, bad], _ctx())}
+    headers = out["https://datadoghq.com/"]["headers"]
+    assert headers["traceparent"] == "00-<trace_id>-<span_id>-01"
+    assert headers["tracestate"] == "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>"
+    assert headers["User-Agent"] == "datadogpy/X (python X; os linux; arch <arch>)"
+    assert headers["DD-API-KEY"] == "<redacted>"
+    assert headers["Content-Length"] == "<n>"
+    series = out["https://datadoghq.com/"]["data"]["series"][0]
+    assert series["points"] == [["<ts>", [1]]]
+    assert series["tags"] == ["dd_lambda_layer:datadog-<runtime_key>_<version>"]
+    # A malformed header is kept as-is, so it shows up in the diff.
+    assert out["https://x/"]["headers"]["traceparent"] == "garbage"
+
+
+def test_snapshot_resolve_and_dedupe(tmp_path):
+    from tests.integration.harness import snapshots as snap
+
+    keys = ["python38", "python313", "python314"]
+    common, old, zstd_amd = '{"a": 1}\n', '{"a": 0}\n', '{"a": 2}\n'
+    for rk in keys:
+        for arch in snap.ARCHES:
+            content = common
+            if rk == "python38":
+                content = old
+            if rk == "python314" and arch == "amd64":
+                content = zstd_amd
+            path = snap.write_current("spans", rk, arch, "fn", "ev", {}, root=tmp_path)
+            path.write_text(content)
+
+    snap.dedupe(keys, root=tmp_path)
+    files = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json"))
+    assert files == [
+        "spans/default/fn/ev.json",
+        "spans/python314-amd64/fn/ev.json",
+        "spans/python38/fn/ev.json",
+    ]
+    read = lambda rk, arch: snap.resolve(
+        "spans", rk, arch, "fn", "ev", tmp_path
+    ).read_text()
+    assert read("python313", "arm64") == common
+    assert read("python38", "amd64") == old
+    assert read("python314", "amd64") == zstd_amd
+    assert read("python314", "arm64") == common
+
+    # A later update for one runtime only keeps everything else as it was.
+    path = snap.write_current(
+        "spans", "python313", "amd64", "fn", "ev", {}, root=tmp_path
+    )
+    path.write_text(common)
+    snap.dedupe(keys, root=tmp_path)
+    assert read("python38", "arm64") == old and read("python314", "amd64") == zstd_amd
+
+
+def test_parser_keeps_unrecognized_and_trailing_lines():
+    stream = _stream() + [
+        "REPORT RequestId: %s\tDuration: 1.00 ms\t" % RID_2,
+        "[WARNING]\t2026-12-01T00:00:00.123Z\t%s\tshutting down" % RID_2,
+    ]
+    invs = split_invocations(stream)
+    # INIT output is attributed to the first invocation.
+    assert "init message" in invs[RID_1].other_lines
+    assert any("something broke" in line for line in invs[RID_2].other_lines)
+    # Output after the stream's last REPORT goes to the last invocation.
+    assert any("shutting down" in line for line in invs[RID_2].other_lines)
+    # Recognized lines are not repeated as "other".
+    assert not any(line.startswith(("{", "HTTP ")) for line in invs[RID_1].other_lines)
+
+
+def test_span_snapshot_keeps_unmodeled_fields_and_span_pointers():
+    from tests.integration.harness.snapshots import normalize_spans
+
+    raw = _span("aws.s3", 1, 10, 0)
+    raw["span_links"] = [
+        {
+            "trace_id": "0" * 32,
+            "span_id": "0" * 16,
+            "attributes": {"ptr.kind": "aws.s3.object", "ptr.hash": "1dc3"},
+        },
+        {"trace_id": "a" * 32, "span_id": "b" * 16, "attributes": {}},
+    ]
+    raw["span_events"] = [{"name": "exception"}]  # a field the harness doesn't model
+    (span,) = normalize_spans([raw], _ctx())
+    assert span["span_links"][0]["attributes"]["ptr.kind"] == "aws.s3.object"
+    assert span["span_links"][0]["span_id"] == "0" * 16
+    assert span["span_links"][1]["span_id"] == "<id>"
+    assert span["span_events"] == [{"name": "exception"}]
+    assert not {"trace_id", "span_id", "parent_id", "start", "duration"} & set(span)
+
+
+def test_metric_snapshot_keeps_unmodeled_fields():
+    from tests.integration.harness.snapshots import normalize_metrics
+
+    line = json.dumps(
+        {
+            "m": "aws.lambda.enhanced.invocations",
+            "v": 1,
+            "e": 1700000000,
+            "t": ["runtime:python3.13", "datadog_lambda:v8.130.0"],
+            "type": "distribution",
+        }
+    )
+    invs = split_invocations(["START RequestId: %s Version: $LATEST" % RID_1, line])
+    (metric,) = normalize_metrics(invs[RID_1].metrics, _ctx())
+    assert metric == {
+        "m": "aws.lambda.enhanced.invocations",
+        "v": 1,
+        "t": ["datadog_lambda:<version>", "runtime:<runtime>"],
+        "type": "distribution",
+    }
+
+
+def test_normalize_log_lines():
+    from tests.integration.harness.snapshots import normalize_log_lines
+
+    lines = [
+        "INIT_START Runtime Version: python:3.13.v20",
+        "EXTENSION\tName: datadog-agent\tState: Ready",
+        "[WARNING]\t2026-12-01T00:00:00.123Z\t%s\tobject at 0xdeadbeef1234 leaked"
+        % RID_1,
+    ]
+    assert normalize_log_lines(lines, _ctx()) == [
+        "[WARNING]\t<timestamp>\t<request_id>\tobject at <addr> leaked"
+    ]

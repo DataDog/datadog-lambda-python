@@ -162,6 +162,9 @@ integration-test-pytest ({{ $runtime.name }}-{{ $runtime.arch }}):
     - PYTHON_VERSION={{ $runtime.python_version }} ARCH={{ $runtime.arch }} ./scripts/run_integration_pytest.sh --junitxml=integration-junit.xml
   artifacts:
     when: always
+    # With UPDATE_EXPECTED=true, the snapshots this job wrote (see CONTRIBUTING.md).
+    paths:
+      - tests/integration/expected/
     reports:
       junit: tests/integration/integration-junit.xml
   retry: 1

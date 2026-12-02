@@ -1,0 +1,102 @@
+[
+  {
+    "data": {},
+    "headers": {
+      "Accept": "*/*",
+      "Accept-Encoding": "gzip, deflate",
+      "Connection": "keep-alive",
+      "User-Agent": "python-requests/X",
+      "traceparent": "00-<trace_id>-<span_id>-01",
+      "tracestate": "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>,ot=rv:c3fce776e0eb44;th:0",
+      "x-datadog-parent-id": "<id>",
+      "x-datadog-sampling-priority": "1",
+      "x-datadog-tags": "_dd.p.dm=-0,_dd.p.tid=<hex>",
+      "x-datadog-trace-id": "<id>"
+    },
+    "method": "GET",
+    "url": "https://datadoghq.com/"
+  },
+  {
+    "data": {},
+    "headers": {
+      "Accept": "*/*",
+      "Accept-Encoding": "gzip, deflate",
+      "Connection": "keep-alive",
+      "User-Agent": "python-requests/X",
+      "traceparent": "00-<trace_id>-<span_id>-01",
+      "tracestate": "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>,ot=rv:c3fce776e0eb44;th:0",
+      "x-datadog-parent-id": "<id>",
+      "x-datadog-sampling-priority": "1",
+      "x-datadog-tags": "_dd.p.dm=-0,_dd.p.tid=<hex>",
+      "x-datadog-trace-id": "<id>"
+    },
+    "method": "GET",
+    "url": "https://www.datadoghq.com/"
+  },
+  {
+    "data": {
+      "series": [
+        {
+          "device": null,
+          "host": null,
+          "interval": 10,
+          "metric": "hello.dog",
+          "points": [
+            [
+              "<ts>",
+              [
+                1.0
+              ]
+            ]
+          ],
+          "tags": [
+            "dd_lambda_layer:datadog-<runtime_key>_<version>",
+            "role:hello",
+            "service:integration-tests-python",
+            "team:serverless"
+          ],
+          "type": "distribution"
+        },
+        {
+          "device": null,
+          "host": null,
+          "interval": 10,
+          "metric": "tests.integration.count",
+          "points": [
+            [
+              "<ts>",
+              [
+                21.0
+              ]
+            ]
+          ],
+          "tags": [
+            "dd_lambda_layer:datadog-<runtime_key>_<version>",
+            "role:hello",
+            "service:integration-tests-python",
+            "test:integration"
+          ],
+          "type": "distribution"
+        }
+      ]
+    },
+    "headers": {
+      "Accept": "*/*",
+      "Accept-Encoding": "gzip, deflate",
+      "Connection": "keep-alive",
+      "Content-Encoding": "deflate",
+      "Content-Length": "<n>",
+      "Content-Type": "application/json",
+      "DD-API-KEY": "<redacted>",
+      "User-Agent": "datadogpy/X (python X; os linux; arch <arch>)",
+      "traceparent": "00-<trace_id>-<span_id>-01",
+      "tracestate": "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>,ot=rv:33855ca25053fc;th:0",
+      "x-datadog-parent-id": "<id>",
+      "x-datadog-sampling-priority": "1",
+      "x-datadog-tags": "_dd.p.dm=-0,_dd.p.tid=<hex>",
+      "x-datadog-trace-id": "<id>"
+    },
+    "method": "POST",
+    "url": "https://api.datadoghq.com/api/v1/distribution_points"
+  }
+]

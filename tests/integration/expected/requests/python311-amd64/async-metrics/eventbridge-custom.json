@@ -1,0 +1,36 @@
+[
+  {
+    "data": {},
+    "headers": {
+      "Accept": "*/*",
+      "Accept-Encoding": "gzip, deflate",
+      "Connection": "keep-alive",
+      "User-Agent": "python-requests/X",
+      "traceparent": "00-<trace_id>-<span_id>-01",
+      "tracestate": "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>,ot=rv:010ec20b2d7f6f;th:0",
+      "x-datadog-parent-id": "<id>",
+      "x-datadog-sampling-priority": "1",
+      "x-datadog-tags": "_dd.p.dm=-0,_dd.p.tid=<hex>",
+      "x-datadog-trace-id": "<id>"
+    },
+    "method": "GET",
+    "url": "https://datadoghq.com/"
+  },
+  {
+    "data": {},
+    "headers": {
+      "Accept": "*/*",
+      "Accept-Encoding": "gzip, deflate",
+      "Connection": "keep-alive",
+      "User-Agent": "python-requests/X",
+      "traceparent": "00-<trace_id>-<span_id>-01",
+      "tracestate": "dd=p:<span_id>;s:1;t.dm:-0;t.tid:<hex>,ot=rv:010ec20b2d7f6f;th:0",
+      "x-datadog-parent-id": "<id>",
+      "x-datadog-sampling-priority": "1",
+      "x-datadog-tags": "_dd.p.dm=-0,_dd.p.tid=<hex>",
+      "x-datadog-trace-id": "<id>"
+    },
+    "method": "GET",
+    "url": "https://www.datadoghq.com/"
+  }
+]

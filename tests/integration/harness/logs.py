@@ -93,6 +93,8 @@ class Metric:
     value: float
     tags: List[str]
     timestamp: Optional[float] = None
+    # The whole logged object, so snapshots also see fields not modeled here.
+    raw: Dict[str, Any] = field(default_factory=dict)
 
     def tag(self, key: str) -> Optional[str]:
         prefix = key + ":"
@@ -130,6 +132,9 @@ class InvocationLogs:
     spans: List[Span] = field(default_factory=list)
     metrics: List[Metric] = field(default_factory=list)
     http_requests: List[HttpRequest] = field(default_factory=list)
+    # Lines that are none of the above, nor the runtime's START/END/REPORT
+    # (warnings, prints, unparseable output...), in order.
+    other_lines: List[str] = field(default_factory=list)
 
     @property
     def complete(self) -> bool:
@@ -208,23 +213,28 @@ def _absorb(inv: InvocationLogs, line: str) -> None:
                     value=obj["v"],
                     tags=obj.get("t", []),
                     timestamp=obj.get("e"),
+                    raw=obj,
                 )
             )
             return
     request = parse_http_request(line)
     if request:
         inv.http_requests.append(request)
+        return
+    inv.other_lines.append(line)
 
 
 def split_invocations(stream_lines: List[str]) -> Dict[str, InvocationLogs]:
     """Group the lines of ONE log stream (one execution environment) by request ID.
 
     Lines before the first START (the INIT phase) are attached to the first
-    invocation as `init_lines`.
+    invocation as `init_lines`; lines between invocations go to the next one's
+    `init_lines`, and lines after the last REPORT to the last invocation.
     """
     invocations: Dict[str, InvocationLogs] = {}
     pending_init: List[str] = []
     current: Optional[InvocationLogs] = None
+    last: Optional[InvocationLogs] = None
 
     for raw in stream_lines:
         line = raw.rstrip("\n")
@@ -245,6 +255,7 @@ def split_invocations(stream_lines: List[str]) -> Dict[str, InvocationLogs]:
             )
             inv.report = parse_report(line)
             current = None
+            last = inv
             continue
         if _END_RE.match(line):
             continue
@@ -254,6 +265,13 @@ def split_invocations(stream_lines: List[str]) -> Dict[str, InvocationLogs]:
             continue
         current.lines.append(line)
         _absorb(current, line)
+
+    # Output after the stream's last REPORT (e.g. at shutdown) belongs to the
+    # last invocation; nothing else could have produced it.
+    if pending_init and last is not None:
+        last.lines.extend(pending_init)
+        for line in pending_init:
+            _absorb(last, line)
 
     for inv in invocations.values():
         for line in inv.init_lines:
