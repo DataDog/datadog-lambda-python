@@ -1,4 +1,0 @@
-certifi==2026.10.23
-charset-normalizer==3.4.1
-idna==3.10
-requests==2.33.1
