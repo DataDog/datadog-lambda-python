@@ -20,6 +20,9 @@ LAMBDA_ROLE_ARN = (
 DEPLOYMENT_BUCKET = "integration-tests-serververless-deployment-bucket"
 DEFAULT_REGION = "eu-west-1"
 DATADOG_EXTENSION_ACCOUNT = "464622532012"
+# Datadog Extension layer version used when DD_EXTENSION_LAYER_VERSION is unset.
+# Keep in line with the pinned version in ci/input_files/build.yaml.tpl.
+DEFAULT_EXTENSION_LAYER_VERSION = "105"
 
 
 def _required(name: str) -> str:
@@ -37,7 +40,7 @@ class Settings:
     run_id: str
     # repr=False: pytest prints fixture values in failure tracebacks.
     dd_api_key: str = field(repr=False)
-    # A layer version number, "latest" (resolved at deploy time), or "none" to
+    # A layer version number, or "none" to
     # deploy without the extension function.
     extension_layer_version: str
     # Reuse an already-deployed stack instead of deploying (and keep it afterwards).
@@ -86,6 +89,14 @@ class Settings:
 
 
 def load() -> Settings:
+    extension_layer_version = (
+        os.environ.get("DD_EXTENSION_LAYER_VERSION") or DEFAULT_EXTENSION_LAYER_VERSION
+    ).lower()
+    if extension_layer_version != "none" and not extension_layer_version.isdigit():
+        raise RuntimeError(
+            "DD_EXTENSION_LAYER_VERSION must be a layer version number or 'none', got %r"
+            % extension_layer_version
+        )
     arch = _required("ARCH")
     if arch not in ("amd64", "arm64"):
         raise RuntimeError("ARCH must be amd64 or arm64, got %r" % arch)
@@ -96,9 +107,7 @@ def load() -> Settings:
         region=os.environ.get("INTEGRATION_REGION") or DEFAULT_REGION,
         run_id=os.environ.get("INTEGRATION_RUN_ID") or secrets.token_hex(4),
         dd_api_key=_required("DD_API_KEY"),
-        extension_layer_version=(
-            os.environ.get("DD_EXTENSION_LAYER_VERSION") or "latest"
-        ).lower(),
+        extension_layer_version=extension_layer_version,
         existing_stack=existing_stack,
         keep_stack=bool(existing_stack) or os.environ.get("KEEP_STACK") == "true",
     )

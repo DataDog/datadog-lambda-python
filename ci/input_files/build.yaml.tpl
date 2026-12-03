@@ -198,9 +198,8 @@ integration-test-pytest-extension ({{ $runtime.name }}-{{ $runtime.arch }}):
   dependencies:
     - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
   variables:
-    # A layer version number, or "latest". Set PYTEST_EXTENSION_LAYER_VERSION in
-    # .gitlab-ci.yml to pin it.
-    DD_EXTENSION_LAYER_VERSION: $PYTEST_EXTENSION_LAYER_VERSION
+    # Pinned Datadog Extension layer version. Change it here, not per pipeline.
+    DD_EXTENSION_LAYER_VERSION: "105"
   before_script:
     - *install-python-tools
     - EXTERNAL_ID_NAME=integration-test-externalid ROLE_TO_ASSUME=sandbox-integration-test-deployer AWS_ACCOUNT=425362996713 source ./ci/get_secrets.sh

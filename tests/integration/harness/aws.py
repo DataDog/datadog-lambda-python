@@ -86,58 +86,10 @@ def stage_artifacts(s: settings_mod.Settings) -> None:
     )
 
 
-def _layer_version_exists(lambda_client, arn: str) -> bool:
-    try:
-        lambda_client.get_layer_version_by_arn(Arn=arn)
-        return True
-    except ClientError as e:
-        # A missing version of another account's layer can come back as
-        # AccessDenied instead of NotFound.
-        if e.response["Error"]["Code"] in (
-            "ResourceNotFoundException",
-            "AccessDeniedException",
-        ):
-            return False
-        raise
-
-
-def resolve_latest_layer_version(region: str, base_arn: str) -> int:
-    """Find the newest version of a public layer.
-
-    ListLayerVersions is not allowed across accounts, but GetLayerVersion is,
-    so probe: double until a version is missing, then binary search. Assumes
-    versions are never deleted (true for Datadog's published layers).
-    """
-    client = _client("lambda", region)
-
-    def exists(n: int) -> bool:
-        return _layer_version_exists(client, "%s:%d" % (base_arn, n))
-
-    if not exists(1):
-        raise RuntimeError("Layer %s has no version 1, or is not readable" % base_arn)
-    low, high = 1, 2
-    while exists(high):
-        low, high = high, high * 2
-    # Invariant: low exists, high does not.
-    while high - low > 1:
-        mid = (low + high) // 2
-        if exists(mid):
-            low = mid
-        else:
-            high = mid
-    return low
-
-
 def extension_layer_arn(s: settings_mod.Settings) -> Optional[str]:
     if not s.extension_enabled:
         return None
-    version = s.extension_layer_version
-    if version == "latest":
-        version = str(
-            resolve_latest_layer_version(s.region, s.extension_layer_base_arn)
-        )
-        print("Using latest Datadog Extension layer version: %s" % version)
-    return "%s:%s" % (s.extension_layer_base_arn, version)
+    return "%s:%s" % (s.extension_layer_base_arn, s.extension_layer_version)
 
 
 # CloudFormation's TemplateBody limit; larger templates go through S3.

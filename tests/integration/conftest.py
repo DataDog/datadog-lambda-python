@@ -2,8 +2,9 @@
 
 Environment:
   PYTHON_VERSION, ARCH, DD_API_KEY   required
-  DD_EXTENSION_LAYER_VERSION         Datadog Extension layer version: a number, "latest"
-                                     (default) or "none" (no extension tests)
+  DD_EXTENSION_LAYER_VERSION         Datadog Extension layer version number (default:
+                                     the pinned version in harness/settings.py) or "none"
+                                     (no extension tests)
   INTEGRATION_STACK_NAME             reuse a deployed stack (it is kept afterwards)
   KEEP_STACK=true                    don't delete the stack at the end
   INTEGRATION_REGION                 default eu-west-1

@@ -187,7 +187,7 @@ def test_settings_repr_hides_api_key():
         region="eu-west-1",
         run_id="abcd",
         dd_api_key="super-secret-key",
-        extension_layer_version="latest",
+        extension_layer_version="105",
         existing_stack=None,
         keep_stack=False,
     )

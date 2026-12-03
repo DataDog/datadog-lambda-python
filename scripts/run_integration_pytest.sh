@@ -17,7 +17,7 @@
 # Optional:
 #   PYTHON_VERSION=3.13              run one version only (shorthand like 13 works too)
 #   BUILD_LAYERS=true                build the layer(s) first
-#   DD_EXTENSION_LAYER_VERSION=N     pin the Datadog Extension version (default: latest;
+#   DD_EXTENSION_LAYER_VERSION=N     Datadog Extension layer version (default: 105;
 #                                    "none" skips the extension / mock intake tests)
 #   INTEGRATION_STACK_NAME=...       reuse a deployed stack (kept afterwards); needs PYTHON_VERSION
 #   KEEP_STACK=true                  keep the stack(s) for debugging
