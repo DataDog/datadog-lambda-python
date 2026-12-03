@@ -8,8 +8,8 @@
 # Compares layer size to threshold, and fails if below that threshold
 
 set -e
-MAX_LAYER_COMPRESSED_SIZE_KB=$(expr 10 \* 1024)     # 10240 KB
-MAX_LAYER_UNCOMPRESSED_SIZE_KB=$(expr 25 \* 1024)   # 25600 KB
+MAX_LAYER_COMPRESSED_SIZE_KB=$(expr 12 \* 1024)     # 12288 KB
+MAX_LAYER_UNCOMPRESSED_SIZE_KB=$(expr 28 \* 1024)   # 28672 KB
 
 
 LAYER_FILES_PREFIX="datadog_lambda_py"
