@@ -11,13 +11,18 @@
 #   ARCH=amd64 DD_API_KEY=XXXX \
 #     aws-vault exec sso-serverless-sandbox-account-admin -- ./scripts/run_integration_pytest.sh
 #
+# DD_API_KEY_SECRET_ARN can stand in for DD_API_KEY. The deployed functions read
+# the key from Secrets Manager themselves, so the role they run as must be
+# allowed to read that secret.
+#
 # Runs every Python version in python_versions.yaml, one after another (each
 # deploys its own stack), unless PYTHON_VERSION is set.
 #
 # Optional:
 #   PYTHON_VERSION=3.13              run one version only (shorthand like 13 works too)
 #   BUILD_LAYERS=true                build the layer(s) first
-#   DD_EXTENSION_LAYER_VERSION=N     Datadog Extension layer version (default: 105;
+#   DD_EXTENSION_LAYER_VERSION=N     Datadog Extension layer version (default: the pin in
+#                                    tests/integration/harness/settings.py;
 #                                    "none" skips the extension / mock intake tests)
 #   INTEGRATION_STACK_NAME=...       reuse a deployed stack (kept afterwards); needs PYTHON_VERSION
 #   KEEP_STACK=true                  keep the stack(s) for debugging
@@ -31,12 +36,15 @@ scripts_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_dir=$(dirname "$scripts_dir")
 source "$scripts_dir/python_versions.sh"
 
-for var in ARCH DD_API_KEY; do
-    if [ -z "${!var}" ]; then
-        echo "$var must be set"
-        exit 1
-    fi
-done
+if [ -z "$ARCH" ]; then
+    echo "ARCH must be set"
+    exit 1
+fi
+
+if [ -z "$DD_API_KEY" ] && [ -z "$DD_API_KEY_SECRET_ARN" ]; then
+    echo "DD_API_KEY or DD_API_KEY_SECRET_ARN must be set"
+    exit 1
+fi
 
 if [ -n "$PYTHON_VERSION" ]; then
     if [[ "$PYTHON_VERSION" =~ ^[0-9]+$ ]]; then

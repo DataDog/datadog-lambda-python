@@ -22,6 +22,10 @@ Parameters:
   DdApiKey:
     Type: String
     NoEcho: true
+    Default: ""
+  DdApiKeySecretArn:
+    Type: String
+    Default: ""
   MockIntakeApiKey:
     Type: String
     NoEcho: true
@@ -77,6 +81,7 @@ Resources:
           DD_COLD_START_TRACING: "false"
           DD_SERVICE: integration-tests-python
           DD_API_KEY: !Ref DdApiKey
+          DD_API_KEY_SECRET_ARN: !Ref DdApiKeySecretArn
           DD_FLUSH_TO_LOG: "true"
 
   AsyncMetricsLogGroup:
@@ -101,6 +106,7 @@ Resources:
           DD_COLD_START_TRACING: "false"
           DD_SERVICE: integration-tests-python
           DD_API_KEY: !Ref DdApiKey
+          DD_API_KEY_SECRET_ARN: !Ref DdApiKeySecretArn
 
   SyncMetricsLogGroup:
     Type: AWS::Logs::LogGroup

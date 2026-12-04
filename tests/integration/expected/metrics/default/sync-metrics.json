@@ -3,7 +3,7 @@
     "m": "aws.lambda.enhanced.invocations",
     "t": [
       "account_id:<account_id>",
-      "cold_start:false",
+      "cold_start:<bool>",
       "datadog_lambda:<version>",
       "dd_lambda_layer:datadog-<runtime_key>_<version>",
       "functionname:<function_name>",
@@ -11,14 +11,6 @@
       "region:eu-west-1",
       "resource:<function_name>",
       "runtime:<runtime>"
-    ],
-    "v": 1
-  },
-  {
-    "m": "datadog.serverless.dynamodb.stream.type",
-    "t": [
-      "dd_lambda_layer:datadog-<runtime_key>_<version>",
-      "streamtype:NEW_AND_OLD_IMAGES"
     ],
     "v": 1
   }

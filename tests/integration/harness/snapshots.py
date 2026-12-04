@@ -1,15 +1,21 @@
-"""Structured snapshots of spans, outgoing requests, metrics, and other log lines.
+"""Structured snapshots of spans, outgoing requests, and metrics.
 
 Each invocation's output is normalized (only values that legitimately change
 between runs are replaced with placeholders), then compared with a checked-in
 JSON file. Unlike the old line-sorted text snapshots, span parent links are
 kept (as labels), and every tag and header is compared.
 
-Layout: expected/<category>/<variant>/<function>/<event>.json, where variant is
-the most specific of "<runtime_key>-<arch>", "<runtime_key>", "default" that
-exists. `UPDATE_EXPECTED=true` writes "<runtime_key>-<arch>" files for the
-current run; `python -m harness.snapshots dedupe` (from tests/integration)
-folds them into "default" plus overrides only where output really differs.
+Layout (see LEVELS):
+  spans:    expected/spans/<variant>/<function>/<event>.json
+  requests: expected/requests/<variant>/<function>/<event>.json for events
+            that differ from the function's default, and
+            expected/requests/<variant>/<function>.json for the function default
+  metrics:  expected/metrics/<variant>/<function>.json
+where variant is the most specific of "<runtime_key>-<arch>", "<runtime_key>",
+"default" that exists. Event files win over function files. `UPDATE_EXPECTED=true`
+writes "<runtime_key>-<arch>" files for the current run;
+`python -m harness.snapshots dedupe` (from tests/integration) folds them into
+the fewest files that resolve every case to the same content.
 
 Pure Python, no AWS dependencies; unit tested in tests/test_integration_harness.py.
 """
@@ -26,8 +32,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from . import settings
+
 EXPECTED_DIR = Path(__file__).resolve().parent.parent / "expected"
-CATEGORIES = ("spans", "requests", "metrics", "logs")
+# Which file levels a category uses:
+#   "event"     <variant>/<function>/<event>.json, one per event
+#   "function"  <variant>/<function>.json, shared by every event
+# Event files win over function files, and a runtime's file wins over "default".
+LEVELS = {
+    "spans": ("event",),
+    "requests": ("event", "function"),
+    "metrics": ("function",),
+}
+CATEGORIES = tuple(LEVELS)
 ARCHES = ("amd64", "arm64")
 
 _MIN_LITERAL_LEN = 8
@@ -190,6 +207,10 @@ def _metric_tag(tag: str) -> str:
         return "datadog_lambda:<version>"
     if key == "dd_lambda_layer":
         return "dd_lambda_layer:" + _VERSION_RE.sub("<version>", value)
+    # Warm or cold depends on the invocation's order, not on the code; the
+    # baseline tests assert the actual value against the Lambda's init phase.
+    if key == "cold_start":
+        return "cold_start:<bool>"
     return tag
 
 
@@ -243,50 +264,63 @@ def normalize_metrics(metrics: Iterable[Any], ctx: Context) -> List[Dict]:
 
 
 # --------------------------------------------------------------------------
-# Other log lines
-# --------------------------------------------------------------------------
-
-# Lines written by the Lambda platform, not by the library or the function.
-_PLATFORM_LINE_RES = [
-    re.compile(p)
-    for p in (
-        r"^INIT_START ",
-        r"^INIT_REPORT ",
-        r"^EXTENSION\s",
-        r"^TELEMETRY\s",
-        r"init complete at epoch",  # preview runtimes
-        r"main started at epoch",  # preview runtimes
-        r"\[tls-profile\]",  # preview runtimes
-    )
-]
-_ISO_TS_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?")
-_HEX_ADDR_RE = re.compile(r"\b0x[0-9a-f]{6,}\b")
-
-
-def normalize_log_lines(lines: Iterable[str], ctx: Context) -> List[str]:
-    """Lines the parser did not recognize (warnings, prints, unparseable output),
-    minus platform lines, with timestamps and memory addresses replaced."""
-    out = []
-    for line in lines:
-        if any(r.search(line) for r in _PLATFORM_LINE_RES):
-            continue
-        line = _HEX_ADDR_RE.sub("<addr>", _ISO_TS_RE.sub("<timestamp>", line))
-        out.append(_sub_literals(line.rstrip(), ctx))
-    return sorted(out)
-
-
-# --------------------------------------------------------------------------
 # Files
 # --------------------------------------------------------------------------
 
 
+# Runtimes whose snapshots are identical to another runtime's. They keep no files
+# of their own and fall back to the parent's. dedupe checks the equality and fails
+# if it stops holding, so a divergence is never silently dropped.
+SHARED_RUNTIMES = {"python39": "python38"}
+
+
 def variants(runtime_key: str, arch: str) -> List[str]:
-    """Lookup order, most specific first."""
-    return ["%s-%s" % (runtime_key, arch), runtime_key, "default"]
+    """Lookup order, most specific first: the runtime, then any runtime it shares
+    files with, then "default"."""
+    order: List[str] = []
+    rk: Optional[str] = runtime_key
+    while rk is not None:
+        order += ["%s-%s" % (rk, arch), rk]
+        rk = SHARED_RUNTIMES.get(rk)
+    return order + ["default"]
 
 
-def _path(root: Path, category: str, variant: str, function: str, event: str) -> Path:
+def _path(
+    root: Path, category: str, variant: str, function: str, event: Optional[str]
+) -> Path:
+    """<variant>/<function>/<event>.json, or <variant>/<function>.json when the
+    category is stored per function (event is None)."""
+    if event is None:
+        return root / category / variant / (function + ".json")
     return root / category / variant / function / (event + ".json")
+
+
+# What dedupe folds: every baseline function and every input event.
+FUNCTIONS = tuple(settings.BASELINE_FUNCTIONS)
+EVENTS = tuple(settings.EVENT_NAMES)
+
+
+def _candidates(
+    category: str,
+    runtime_key: str,
+    arch: str,
+    function: str,
+    event: Optional[str],
+    root: Path,
+) -> List[Path]:
+    """Every file that may hold this case's snapshot, most specific first."""
+    paths: List[Path] = []
+    if "event" in LEVELS[category] and event is not None:
+        paths += [
+            _path(root, category, v, function, event)
+            for v in variants(runtime_key, arch)
+        ]
+    if "function" in LEVELS[category]:
+        paths += [
+            _path(root, category, v, function, None)
+            for v in variants(runtime_key, arch)
+        ]
+    return paths
 
 
 def resolve(
@@ -294,11 +328,10 @@ def resolve(
     runtime_key: str,
     arch: str,
     function: str,
-    event: str,
+    event: Optional[str],
     root: Path = EXPECTED_DIR,
 ) -> Optional[Path]:
-    for variant in variants(runtime_key, arch):
-        path = _path(root, category, variant, function, event)
+    for path in _candidates(category, runtime_key, arch, function, event, root):
         if path.exists():
             return path
     return None
@@ -313,7 +346,7 @@ def write_current(
     runtime_key: str,
     arch: str,
     function: str,
-    event: str,
+    event: Optional[str],
     value: Any,
     root: Path = EXPECTED_DIR,
 ) -> Path:
@@ -335,54 +368,137 @@ def diff(expected_text: str, actual: Any, expected_name: str) -> str:
     )
 
 
-def dedupe(runtime_keys: List[str], root: Path = EXPECTED_DIR) -> None:
-    """Fold per-run files into 'default' plus overrides that really differ.
+def _mode(values):
+    return Counter(values).most_common(1)[0][0]
 
-    For every runtime/arch combination, the effective snapshot is whatever
-    resolve() finds today (fresh "<runtime_key>-<arch>" files win). The most
-    common one becomes "default"; a runtime gets a "<runtime_key>" file when
-    both arches agree on something else, or "<runtime_key>-<arch>" files when
-    the arches differ.
+
+def _plan(
+    category: str,
+    effective: Dict[Tuple[str, Optional[str]], Dict[Tuple[str, str], str]],
+    runtime_keys: List[str],
+) -> Dict[Tuple[str, str, Optional[str]], str]:
+    """Files to write for one category, as {(variant, function, event): content}.
+
+    effective maps (function, event) to {(runtime_key, arch): content}, where
+    event is None for function-level categories. Every case must resolve to its
+    content afterwards, so each file written is checked against the order in
+    _candidates: a file is only written where the fallback would be wrong.
     """
+    levels = LEVELS[category]
+    plan: Dict[Tuple[str, str, Optional[str]], str] = {}
+
+    def variant_for(rk: str, arch: str, arches: List[str]) -> str:
+        return rk if len(arches) == len(ARCHES) else "%s-%s" % (rk, arch)
+
+    for fn in sorted({f for f, _ in effective}):
+        events = sorted({e for f, e in effective if f == fn}, key=lambda e: e or "")
+        func_value: Dict[Tuple[str, str], str] = {}
+        default = None
+        if "function" in levels:
+            combos = {c for ev in events for c in effective[(fn, ev)]}
+            for c in combos:
+                func_value[c] = _mode(
+                    [effective[(fn, ev)][c] for ev in events if c in effective[(fn, ev)]]
+                )
+            default = _mode(func_value.values())
+            plan[("default", fn, None)] = default
+            for rk in runtime_keys:
+                present = [(rk, a) for a in ARCHES if (rk, a) in func_value]
+                values = {func_value[c] for c in present}
+                if not present or values == {default}:
+                    continue
+                if len(present) == len(ARCHES) and len(values) == 1:
+                    plan[(rk, fn, None)] = values.pop()
+                    continue
+                for rk_, a in present:
+                    if func_value[(rk_, a)] != default:
+                        plan[("%s-%s" % (rk_, a), fn, None)] = func_value[(rk_, a)]
+
+        if "event" in levels:
+            for ev in events:
+                per = effective[(fn, ev)]
+                if not per:
+                    continue
+                mode = _mode(per.values())
+                if "function" in levels:
+                    # Only needed when this event disagrees with the function default.
+                    x_ev = mode if mode != default else None
+                else:
+                    x_ev = mode
+                if x_ev is not None:
+                    plan[("default", fn, ev)] = x_ev
+                fallback = {
+                    c: (x_ev if x_ev is not None else func_value[c]) for c in per
+                }
+                wrong = {c: v for c, v in per.items() if v != fallback[c]}
+                for rk in runtime_keys:
+                    bad = [(rk, a) for a in ARCHES if (rk, a) in wrong]
+                    if not bad:
+                        continue
+                    present = [(rk, a) for a in ARCHES if (rk, a) in per]
+                    contents = {wrong[c] for c in bad}
+                    if len(contents) == 1 and len(bad) == len(present):
+                        plan[(rk, fn, ev)] = contents.pop()
+                    else:
+                        for rk_, a in bad:
+                            plan[("%s-%s" % (rk_, a), fn, ev)] = wrong[(rk_, a)]
+    return plan
+
+
+def dedupe(
+    runtime_keys: List[str],
+    root: Path = EXPECTED_DIR,
+    functions: Iterable[str] = FUNCTIONS,
+    events: Iterable[str] = EVENTS,
+) -> None:
+    """Fold per-run files into 'default' plus the fewest overrides that keep every
+    case resolving to what it does today.
+
+    Function-level categories get one "default" file per function, with a
+    runtime file where a runtime differs. Event-level categories get a default
+    per event, with runtime files where a runtime differs. Categories with both
+    levels (requests) add a function default and only the event files that
+    disagree with it. Fresh "<runtime_key>-<arch>" files from UPDATE_EXPECTED
+    take part like any other file.
+    """
+    functions = list(functions)
+    events = list(events)
+    # Shared runtimes are planned through their parent, so only the parents are
+    # planned. A shared runtime must resolve to its parent's content everywhere.
+    planned = [rk for rk in runtime_keys if rk not in SHARED_RUNTIMES]
     for category in CATEGORIES:
         cat_dir = root / category
         if not cat_dir.exists():
             continue
-        cases = sorted({(p.parent.name, p.stem) for p in cat_dir.glob("*/*/*.json")})
-        plans = {}
-        for function, event in cases:
-            effective = {}
-            for rk in runtime_keys:
-                for arch in ARCHES:
-                    path = resolve(category, rk, arch, function, event, root)
-                    if path:
-                        effective[(rk, arch)] = path.read_text()
-            if not effective:
-                continue
-            default = Counter(effective.values()).most_common(1)[0][0]
-            files = {"default": default}
-            for rk in runtime_keys:
-                per_arch = {
-                    a: effective[(rk, a)] for a in ARCHES if (rk, a) in effective
-                }
-                if not per_arch:
-                    continue
-                if len(set(per_arch.values())) == 1:
-                    content = next(iter(per_arch.values()))
-                    if content != default:
-                        files[rk] = content
-                else:
-                    for arch, content in per_arch.items():
-                        if content != default:
-                            files["%s-%s" % (rk, arch)] = content
-            plans[(function, event)] = files
-
+        event_list = events if "event" in LEVELS[category] else [None]
+        effective: Dict[Tuple[str, Optional[str]], Dict[Tuple[str, str], str]] = {}
+        for fn in functions:
+            for ev in event_list:
+                for child, parent in SHARED_RUNTIMES.items():
+                    if child not in runtime_keys:
+                        continue
+                    for arch in ARCHES:
+                        c = resolve(category, child, arch, fn, ev, root)
+                        p = resolve(category, parent, arch, fn, ev, root)
+                        if (c.read_text() if c else None) != (p.read_text() if p else None):
+                            raise ValueError(
+                                "%s %s/%s/%s differs from %s; remove %s from SHARED_RUNTIMES"
+                                % (category, child, fn, ev, parent, child)
+                            )
+                per = {}
+                for rk in planned:
+                    for arch in ARCHES:
+                        path = resolve(category, rk, arch, fn, ev, root)
+                        if path:
+                            per[(rk, arch)] = path.read_text()
+                if per:
+                    effective[(fn, ev)] = per
+        plan = _plan(category, effective, planned)
         shutil.rmtree(cat_dir)
-        for (function, event), files in plans.items():
-            for variant, content in files.items():
-                path = _path(root, category, variant, function, event)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content)
+        for (variant, fn, ev), content in plan.items():
+            path = _path(root, category, variant, fn, ev)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
 
 
 def _supported_runtime_keys() -> List[str]:

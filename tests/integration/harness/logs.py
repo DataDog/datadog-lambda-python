@@ -23,6 +23,19 @@ _START_RE = re.compile(r"^START RequestId: (?P<id>[0-9a-fA-F-]+)")
 _END_RE = re.compile(r"^END RequestId: (?P<id>[0-9a-fA-F-]+)")
 _REPORT_RE = re.compile(r"^REPORT RequestId: (?P<id>[0-9a-fA-F-]+)")
 _REPORT_FIELD_RE = re.compile(r"(?P<key>[A-Za-z ]+): (?P<value>[0-9.]+) (?:ms|MB)")
+# Lines written by the Lambda platform, not by the library or the function.
+_PLATFORM_LINE_RES = [
+    re.compile(p)
+    for p in (
+        r"^INIT_START ",
+        r"^INIT_REPORT ",
+        r"^EXTENSION\s",
+        r"^TELEMETRY\s",
+        r"init complete at epoch",  # preview runtimes
+        r"main started at epoch",  # preview runtimes
+        r"\[tls-profile\]",  # preview runtimes
+    )
+]
 _HTTP_RE = re.compile(
     r"^HTTP (?P<method>[A-Z]+) (?P<url>\S+) Headers: (?P<headers>\[.*?\]) Data: (?P<data>.*)$"
 )
@@ -146,13 +159,13 @@ class InvocationLogs:
     def metrics_named(self, name: str) -> List[Metric]:
         return [m for m in self.metrics if m.name == name]
 
-    def error_lines(self) -> List[str]:
-        """Lines that look like unexpected errors or tracebacks."""
-        markers = ("Traceback (most recent call last)", "[ERROR]")
+    def unexpected_lines(self) -> List[str]:
+        """Everything the parser did not recognize, minus Lambda platform lines:
+        warnings, prints, tracebacks, and any other unexpected output."""
         return [
             line
-            for line in self.init_lines + self.lines
-            if any(m in line for m in markers)
+            for line in self.other_lines
+            if not any(r.search(line) for r in _PLATFORM_LINE_RES)
         ]
 
 

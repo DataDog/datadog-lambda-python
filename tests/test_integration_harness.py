@@ -6,8 +6,10 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from tests.integration.harness.intake import MARKER, decompress, parse_requests
-from tests.integration.harness.logs import parse_id, parse_report, split_invocations
+from tests.integration.harness.logs import parse_report, split_invocations
 
 SNAPSHOTS = Path(__file__).parent / "integration" / "snapshots" / "logs"
 
@@ -67,25 +69,24 @@ def test_split_invocations_groups_by_request_id():
     assert first.http_requests[0].headers["traceparent"].startswith("00-")
     assert first.http_requests[0].data == {}
     assert first.report.init_duration_ms == 456.78
-    assert first.error_lines() == []
+    # Only the INIT_START platform line is dropped; the function's own init output stays.
+    assert first.unexpected_lines() == ["init message"]
 
     second = invs[RID_2]
     assert not second.complete  # no REPORT yet
     assert second.init_lines == []
-    assert len(second.error_lines()) == 1
-
-
-def test_parse_report_without_init_duration():
-    report = parse_report(
+    assert second.unexpected_lines() == [
+        "[ERROR]\t2024-01-01T00:00:00Z\t%s\tsomething broke" % RID_2
+    ]
+    # A REPORT without "Init Duration" (a warm invocation) has no init duration.
+    warm = parse_report(
         "REPORT RequestId: %s\tDuration: 1.00 ms\tBilled Duration: 2 ms\t" % RID_1
     )
-    assert report.duration_ms == 1.0
-    assert report.init_duration_ms is None
+    assert warm.duration_ms == 1.0 and warm.init_duration_ms is None
 
 
-def test_parse_id():
-    assert parse_id("00000000000000FF") == 255
-    assert parse_id(7) == 7
+
+
 
 
 def _snapshot_as_cloudwatch_lines(path):
@@ -159,12 +160,13 @@ def test_parse_intake_requests_reassembles_chunks():
     assert requests[0].normalized_path == "/api/v0.2/traces"
     assert requests[0].body == b"payload-with-function-name"
 
-
-def test_decompress_identity_and_deflate():
+    # Identity and raw/zlib deflate bodies, for the other Content-Encodings.
     import zlib
 
     assert decompress(b"x", "") == b"x"
     assert decompress(zlib.compress(b"x"), "deflate") == b"x"
+
+
 
 
 def test_requirements_markers_resolved_for_target_runtime():
@@ -187,6 +189,7 @@ def test_settings_repr_hides_api_key():
         region="eu-west-1",
         run_id="abcd",
         dd_api_key="super-secret-key",
+        dd_api_key_secret_arn="",
         extension_layer_version="105",
         existing_stack=None,
         keep_stack=False,
@@ -347,58 +350,8 @@ def test_normalize_requests_checks_header_formats():
     assert out["https://x/"]["headers"]["traceparent"] == "garbage"
 
 
-def test_snapshot_resolve_and_dedupe(tmp_path):
-    from tests.integration.harness import snapshots as snap
-
-    keys = ["python38", "python313", "python314"]
-    common, old, zstd_amd = '{"a": 1}\n', '{"a": 0}\n', '{"a": 2}\n'
-    for rk in keys:
-        for arch in snap.ARCHES:
-            content = common
-            if rk == "python38":
-                content = old
-            if rk == "python314" and arch == "amd64":
-                content = zstd_amd
-            path = snap.write_current("spans", rk, arch, "fn", "ev", {}, root=tmp_path)
-            path.write_text(content)
-
-    snap.dedupe(keys, root=tmp_path)
-    files = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json"))
-    assert files == [
-        "spans/default/fn/ev.json",
-        "spans/python314-amd64/fn/ev.json",
-        "spans/python38/fn/ev.json",
-    ]
-    read = lambda rk, arch: snap.resolve(
-        "spans", rk, arch, "fn", "ev", tmp_path
-    ).read_text()
-    assert read("python313", "arm64") == common
-    assert read("python38", "amd64") == old
-    assert read("python314", "amd64") == zstd_amd
-    assert read("python314", "arm64") == common
-
-    # A later update for one runtime only keeps everything else as it was.
-    path = snap.write_current(
-        "spans", "python313", "amd64", "fn", "ev", {}, root=tmp_path
-    )
-    path.write_text(common)
-    snap.dedupe(keys, root=tmp_path)
-    assert read("python38", "arm64") == old and read("python314", "amd64") == zstd_amd
 
 
-def test_parser_keeps_unrecognized_and_trailing_lines():
-    stream = _stream() + [
-        "REPORT RequestId: %s\tDuration: 1.00 ms\t" % RID_2,
-        "[WARNING]\t2026-12-01T00:00:00.123Z\t%s\tshutting down" % RID_2,
-    ]
-    invs = split_invocations(stream)
-    # INIT output is attributed to the first invocation.
-    assert "init message" in invs[RID_1].other_lines
-    assert any("something broke" in line for line in invs[RID_2].other_lines)
-    # Output after the stream's last REPORT goes to the last invocation.
-    assert any("shutting down" in line for line in invs[RID_2].other_lines)
-    # Recognized lines are not repeated as "other".
-    assert not any(line.startswith(("{", "HTTP ")) for line in invs[RID_1].other_lines)
 
 
 def test_span_snapshot_keeps_unmodeled_fields_and_span_pointers():
@@ -423,6 +376,7 @@ def test_span_snapshot_keeps_unmodeled_fields_and_span_pointers():
 
 
 def test_metric_snapshot_keeps_unmodeled_fields():
+    from tests.integration.harness.logs import Metric
     from tests.integration.harness.snapshots import normalize_metrics
 
     line = json.dumps(
@@ -443,16 +397,146 @@ def test_metric_snapshot_keeps_unmodeled_fields():
         "type": "distribution",
     }
 
+    # cold_start is normalized: warm and cold invocations give the same snapshot.
+    warm = Metric("aws.lambda.enhanced.invocations", 1, ["cold_start:false"])
+    cold = Metric("aws.lambda.enhanced.invocations", 1, ["cold_start:true"])
+    assert normalize_metrics([warm], _ctx()) == normalize_metrics([cold], _ctx())
 
-def test_normalize_log_lines():
-    from tests.integration.harness.snapshots import normalize_log_lines
 
-    lines = [
+
+
+
+
+
+
+
+
+def test_shared_runtime_folds_into_parent_and_refuses_divergence(tmp_path, monkeypatch):
+    from tests.integration.harness import snapshots as snap
+
+    monkeypatch.setitem(snap.SHARED_RUNTIMES, "python39", "python38")
+    assert snap.variants("python39", "amd64") == [
+        "python39-amd64",
+        "python39",
+        "python38-amd64",
+        "python38",
+        "default",
+    ]
+    assert snap.variants("python310", "amd64") == ["python310-amd64", "python310", "default"]
+    keys = ["python310", "python38", "python39"]
+    same = "same\n"
+    for arch in snap.ARCHES:
+        for rk, value in (("python310", same), ("python38", "old\n"), ("python39", "old\n")):
+            snap.write_current("spans", rk, arch, "fn", "ev", {}, root=tmp_path).write_text(value)
+
+    snap.dedupe(keys, root=tmp_path, functions=["fn"], events=["ev"])
+    files = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json"))
+    assert not any("python39" in f for f in files), files
+    assert snap.resolve("spans", "python39", "amd64", "fn", "ev", tmp_path).read_text() == "old\n"
+
+    # python39 diverges from python38: dedupe must refuse rather than drop its file.
+    snap.write_current("spans", "python39", "amd64", "fn", "ev", {}, root=tmp_path).write_text("new\n")
+    before = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json"))
+    with pytest.raises(ValueError, match="remove python39 from SHARED_RUNTIMES"):
+        snap.dedupe(keys, root=tmp_path, functions=["fn"], events=["ev"])
+    assert sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json")) == before
+
+
+def test_split_attributes_init_and_trailing_output():
+    from tests.integration.harness.logs import InvocationLogs
+
+    stream = _stream() + [
+        "REPORT RequestId: %s\tDuration: 1.00 ms\t" % RID_2,
+        "[WARNING]\t2026-12-01T00:00:00.123Z\t%s\tshutting down" % RID_2,
+    ]
+    invs = split_invocations(stream)
+    # INIT output is attributed to the first invocation.
+    assert "init message" in invs[RID_1].other_lines
+    assert any("something broke" in line for line in invs[RID_2].other_lines)
+    # Output after the stream's last REPORT goes to the last invocation.
+    assert any("shutting down" in line for line in invs[RID_2].other_lines)
+    # Recognized lines are not repeated as "other".
+    assert not any(line.startswith(("{", "HTTP ")) for line in invs[RID_1].other_lines)
+
+    # Platform lines are dropped from the unexpected output; anything else is kept.
+    inv = InvocationLogs(RID_1)
+    inv.other_lines = [
         "INIT_START Runtime Version: python:3.13.v20",
         "EXTENSION\tName: datadog-agent\tState: Ready",
-        "[WARNING]\t2026-12-01T00:00:00.123Z\t%s\tobject at 0xdeadbeef1234 leaked"
-        % RID_1,
+        "TELEMETRY\tSubscription: ok",
+        "[WARNING]\t2026-12-01T00:00:00.123Z\t%s\tobject at 0xdeadbeef1234 leaked" % RID_1,
     ]
-    assert normalize_log_lines(lines, _ctx()) == [
-        "[WARNING]\t<timestamp>\t<request_id>\tobject at <addr> leaked"
-    ]
+    assert inv.unexpected_lines() == [inv.other_lines[-1]]
+
+
+def _dedupe_value(rk, arch, ev):
+    """A scenario with every kind of override: python38 differs everywhere, python314
+    differs on amd64 only, and event "b" differs everywhere. Function-level
+    categories pass ev=None."""
+    if ev == "b":
+        return "exception\n"
+    if rk == "python38":
+        return "old\n"
+    if (rk, arch) == ("python314", "amd64"):
+        return "zstd\n"
+    return "common\n"
+
+
+@pytest.mark.parametrize(
+    "category, expected_files",
+    [
+        (
+            "spans",
+            [
+                "spans/default/fn/a.json",
+                "spans/default/fn/b.json",
+                "spans/default/fn/c.json",
+                "spans/python38/fn/a.json",
+                "spans/python38/fn/c.json",
+                "spans/python314-amd64/fn/a.json",
+                "spans/python314-amd64/fn/c.json",
+            ],
+        ),
+        (
+            "metrics",
+            [
+                "metrics/default/fn.json",
+                "metrics/python38/fn.json",
+                "metrics/python314-amd64/fn.json",
+            ],
+        ),
+        (
+            "requests",
+            [
+                "requests/default/fn.json",
+                "requests/default/fn/b.json",
+                "requests/python38/fn.json",
+                "requests/python314-amd64/fn.json",
+            ],
+        ),
+    ],
+)
+def test_dedupe_keeps_every_case_and_writes_only_needed_files(
+    tmp_path, category, expected_files
+):
+    """Each layout folds into the fewest files, and every case still resolves to
+    the content it had before dedupe."""
+    from tests.integration.harness import snapshots as snap
+
+    keys = ["python310", "python311", "python38", "python314"]
+    events = ["a", "b", "c"]
+    per_event = "event" in snap.LEVELS[category]
+    cases = []
+    for rk in keys:
+        for arch in snap.ARCHES:
+            for ev in events if per_event else [None]:
+                value = _dedupe_value(rk, arch, ev)
+                snap.write_current(category, rk, arch, "fn", ev, {}, root=tmp_path).write_text(value)
+                cases.append((rk, arch, ev, value))
+
+    snap.dedupe(keys, root=tmp_path, functions=["fn"], events=events)
+    files = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json"))
+    assert files == sorted(expected_files)
+    for rk, arch, ev, value in cases:
+        path = snap.resolve(category, rk, arch, "fn", ev, tmp_path)
+        assert path.read_text() == value, (rk, arch, ev)

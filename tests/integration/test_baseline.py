@@ -10,21 +10,13 @@ from __future__ import annotations
 
 import pytest
 
-from .conftest import BASELINE_FUNCTIONS, EVENT_NAMES, load_event
+from .harness.settings import EVENT_NAMES
 
-CASES = [(fn, ev) for fn in BASELINE_FUNCTIONS for ev in EVENT_NAMES]
-CASE_IDS = ["%s-%s" % c for c in CASES]
 # The handler calls https://datadoghq.com, which redirects to www.
 FIRST_URL = "https://datadoghq.com/"
 REDIRECT_URL = "https://www.datadoghq.com/"
 # Where sync custom metrics are sent (datadogpy), traced as its own root span.
 METRICS_FLUSH_PATH = "/api/v1/distribution_points"
-
-
-@pytest.fixture(params=CASES, ids=CASE_IDS)
-def case(request, baseline_invocations):
-    fn, event_name = request.param
-    return fn, event_name, baseline_invocations[(fn, event_name)]
 
 
 def _function_span(inv):
@@ -50,39 +42,74 @@ def _describe_span_id(inv, span_id):
     return "no span in this invocation"
 
 
+# What the handler returns for each input event: the API Gateway request ID, and
+# the SQS / SNS message IDs, as they appear in input_events/<name>.json. Written
+# out rather than read back from the events, so a handler that mis-parses an
+# event cannot also compute the expectation.
+EXPECTED_RETURN_IDS = {
+    "api-gateway-get": ("77375676-xmpl-4b79-853a-f982474efe18", []),
+    "appsync": (None, []),
+    "dynamodb": (None, []),
+    "eventbridge-custom": (None, []),
+    "http-api": ("FaHnXjKCGjQEJ7A=", []),
+    "kinesis": (None, []),
+    "s3": (None, []),
+    "sns": (None, ["95df01b4-ee98-5cb9-9903-4c221d41eb5e"]),
+    "sqs": (
+        None,
+        ["059f36b4-87a3-44ab-83d2-661975830a7d", "2e1424d4-f796-459a-8184-9c92662be6da"],
+    ),
+    "websocket": ("Fc5S3EvdGjQFtsQ=", []),
+}
+
+
+def test_expected_return_ids_cover_every_event():
+    assert sorted(EXPECTED_RETURN_IDS) == EVENT_NAMES
+
+
 def test_return_value(case):
     _, event_name, inv = case
-    event = load_event(event_name)
-    record_ids = []
-    for record in event.get("Records", []):
-        if record.get("messageId"):
-            record_ids.append(record["messageId"])
-        if record.get("Sns", {}).get("MessageId"):
-            record_ids.append(record["Sns"]["MessageId"])
+    request_id, record_ids = EXPECTED_RETURN_IDS[event_name]
 
     assert inv.function_error is None, inv.response
     assert inv.response == {
         "statusCode": 200,
         "body": {
             "message": "hello, dog!",
-            "request_id": event.get("requestContext", {}).get("requestId"),
+            "request_id": request_id,
             "event_record_ids": record_ids,
         },
     }
 
 
-def test_no_errors_logged(case):
+def test_no_unexpected_log_lines(case):
+    """Nothing unexpected in the logs: no warnings, prints, or tracebacks, beyond
+    the Lambda platform lines the harness already ignores. Expected output that
+    a change legitimately adds goes on an allow-list here, not in a snapshot file."""
     _, _, inv = case
-    assert inv.logs.error_lines() == []
+    assert inv.logs.unexpected_lines() == []
 
 
 def test_init_duration_only_on_cold_start(case):
-    # The cold_start tag itself is in the snapshots; this ties it to what the
-    # Lambda runtime reports.
+    # The cold_start tags are normalized out of the metrics snapshot, so they are
+    # checked here against what the Lambda runtime reports.
     _, event_name, inv = case
     cold = event_name == EVENT_NAMES[0]
     assert (inv.logs.report.init_duration_ms is not None) == cold
     assert _function_span(inv).meta.get("cold_start") == str(cold).lower()
+    (enhanced,) = inv.logs.metrics_named("aws.lambda.enhanced.invocations")
+    assert enhanced.tag("cold_start") == str(cold).lower()
+
+
+def test_dynamodb_stream_metric_only_for_dynamodb_event(case):
+    # Only the DynamoDB event emits this metric; it is left out of the
+    # per-function metrics snapshot.
+    _, event_name, inv = case
+    found = inv.logs.metrics_named("datadog.serverless.dynamodb.stream.type")
+    if event_name == "dynamodb":
+        assert [m.tag("streamtype") for m in found] == ["NEW_AND_OLD_IMAGES"]
+    else:
+        assert found == []
 
 
 def test_single_trace(case):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
@@ -25,7 +26,9 @@ BUILD_DIR = settings_mod.INTEGRATION_DIR / ".build"
 _BOTO_CONFIG = Config(retries={"max_attempts": 10, "mode": "adaptive"})
 
 
+@functools.lru_cache(maxsize=None)
 def _client(service: str, region: str):
+    """One client per service and region; boto3 clients are thread-safe."""
     return boto3.client(service, region_name=region, config=_BOTO_CONFIG)
 
 
@@ -171,6 +174,7 @@ def deploy(s: settings_mod.Settings, mock_intake_api_key: str) -> None:
         "Architecture": s.lambda_arch,
         "LambdaRoleArn": settings_mod.LAMBDA_ROLE_ARN,
         "DdApiKey": s.dd_api_key,
+        "DdApiKeySecretArn": s.dd_api_key_secret_arn,
         "MockIntakeApiKey": mock_intake_api_key,
         "ExtensionLayerArn": extension_layer_arn(s) or "",
     }
@@ -228,16 +232,9 @@ def delete(s: settings_mod.Settings) -> None:
         StackName=s.stack_name, WaiterConfig={"Delay": 10, "MaxAttempts": 90}
     )
     # Remove the packaged artifacts sam uploaded for this stack.
-    s3 = _client("s3", s.region)
-    paginator = s3.get_paginator("list_objects_v2")
-    for page in paginator.paginate(
-        Bucket=settings_mod.DEPLOYMENT_BUCKET, Prefix=s.stack_name + "/"
-    ):
-        keys = [{"Key": o["Key"]} for o in page.get("Contents", [])]
-        if keys:
-            s3.delete_objects(
-                Bucket=settings_mod.DEPLOYMENT_BUCKET, Delete={"Objects": keys}
-            )
+    boto3.resource("s3", region_name=s.region).Bucket(
+        settings_mod.DEPLOYMENT_BUCKET
+    ).objects.filter(Prefix=s.stack_name + "/").delete()
 
 
 # --------------------------------------------------------------------------

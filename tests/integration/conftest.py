@@ -1,7 +1,7 @@
 """Session fixtures: deploy the stack once, run the baseline invocations once.
 
 Environment:
-  PYTHON_VERSION, ARCH, DD_API_KEY   required
+  PYTHON_VERSION, ARCH, and one of DD_API_KEY or DD_API_KEY_SECRET_ARN   required
   DD_EXTENSION_LAYER_VERSION         Datadog Extension layer version number (default:
                                      the pinned version in harness/settings.py) or "none"
                                      (no extension tests)
@@ -14,22 +14,16 @@ from __future__ import annotations
 
 import json
 import secrets
-from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, Tuple
 
 import pytest
 
 from .harness import aws
 from .harness import settings as settings_mod
 
-INPUT_EVENTS_DIR = Path(__file__).parent / "input_events"
-# Sorted, so the first invocation of each function (the cold start) is always
-# the same event.
-EVENT_NAMES: List[str] = sorted(p.stem for p in INPUT_EVENTS_DIR.glob("*.json"))
-BASELINE_FUNCTIONS = {
-    "async-metrics": "AsyncMetricsFunctionName",
-    "sync-metrics": "SyncMetricsFunctionName",
-}
+from .harness.settings import BASELINE_FUNCTIONS, EVENT_NAMES, INPUT_EVENTS_DIR
+
+CASES = [(fn, ev) for fn in BASELINE_FUNCTIONS for ev in EVENT_NAMES]
 
 
 def load_event(name: str):
@@ -94,6 +88,13 @@ def baseline_invocations(run_settings, stack) -> Dict[Tuple[str, str], aws.Invoc
             inv.logs = logs[inv.request_id]
             results[(key, name)] = inv
     return results
+
+
+@pytest.fixture(params=CASES, ids=["%s-%s" % c for c in CASES])
+def case(request, baseline_invocations):
+    """(function key, event name, Invocation), once per baseline function and event."""
+    fn, event_name = request.param
+    return fn, event_name, baseline_invocations[(fn, event_name)]
 
 
 @pytest.fixture(scope="session")

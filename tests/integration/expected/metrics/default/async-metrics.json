@@ -3,7 +3,7 @@
     "m": "aws.lambda.enhanced.invocations",
     "t": [
       "account_id:<account_id>",
-      "cold_start:true",
+      "cold_start:<bool>",
       "datadog_lambda:<version>",
       "dd_lambda_layer:datadog-<runtime_key>_<version>",
       "functionname:<function_name>",

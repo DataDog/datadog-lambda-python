@@ -197,9 +197,8 @@ integration-test-pytest-extension ({{ $runtime.name }}-{{ $runtime.arch }}):
     - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
   dependencies:
     - build-layer ({{ $runtime.name }}-{{ $runtime.arch }})
-  variables:
-    # Pinned Datadog Extension layer version. Change it here, not per pipeline.
-    DD_EXTENSION_LAYER_VERSION: "105"
+  # The Extension layer version is DEFAULT_EXTENSION_LAYER_VERSION in
+  # tests/integration/harness/settings.py; change it there, not per pipeline.
   before_script:
     - *install-python-tools
     - EXTERNAL_ID_NAME=integration-test-externalid ROLE_TO_ASSUME=sandbox-integration-test-deployer AWS_ACCOUNT=425362996713 source ./ci/get_secrets.sh
