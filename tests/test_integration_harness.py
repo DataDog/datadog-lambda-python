@@ -265,8 +265,13 @@ def test_normalize_spans_keeps_structure_and_hides_run_values():
     req = _span("requests.request", 1, 12, 11, **{"http.url": "https://x/"})
     req["meta"]["http.useragent"] = "python-requests/2.33.1"
 
+    # Only the library's own clients have their versions normalized. A browser or
+    # curl user agent comes from the fixed input event, so it is compared exactly.
+    root["meta"]["http.useragent"] = "curl/7.64.1"
+
     spans = normalize_spans([req, lam, root], _ctx())
     by_name = {s["name"]: s for s in spans}
+    assert by_name["aws.apigateway"]["meta"]["http.useragent"] == "curl/7.64.1"
     assert by_name["aws.apigateway"]["parent"] is None
     assert by_name["aws.lambda"]["parent"] == "aws.apigateway GET /"
     assert by_name["requests.request"]["parent"] == "aws.lambda <function_name>"

@@ -19,7 +19,7 @@
       "http.source_ip": "38.122.226.210",
       "http.status_code": "200",
       "http.url": "https://x02yirxc7a.execute-api.eu-west-1.amazonaws.com/httpapi/get",
-      "http.useragent": "curl/X",
+      "http.useragent": "curl/7.64.1",
       "language": "python",
       "peer.service": "integration-tests-python",
       "request_id": "<request_id>",
