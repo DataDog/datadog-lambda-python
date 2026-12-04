@@ -1,0 +1,35 @@
+[
+  {
+    "m": "aws.lambda.enhanced.invocations",
+    "t": [
+      "account_id:<account_id>",
+      "cold_start:<bool>",
+      "datadog_lambda:<version>",
+      "dd_lambda_layer:datadog-<runtime_key>_<version>",
+      "functionname:<function_name>",
+      "memorysize:1024",
+      "region:eu-west-1",
+      "resource:<function_name>",
+      "runtime:<runtime>"
+    ],
+    "v": 1
+  },
+  {
+    "m": "hello.dog",
+    "t": [
+      "dd_lambda_layer:datadog-<runtime_key>_<version>",
+      "role:hello",
+      "team:serverless"
+    ],
+    "v": 1
+  },
+  {
+    "m": "tests.integration.count",
+    "t": [
+      "dd_lambda_layer:datadog-<runtime_key>_<version>",
+      "role:hello",
+      "test:integration"
+    ],
+    "v": 21
+  }
+]

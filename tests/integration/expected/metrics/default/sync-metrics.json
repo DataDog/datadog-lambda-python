@@ -1,0 +1,17 @@
+[
+  {
+    "m": "aws.lambda.enhanced.invocations",
+    "t": [
+      "account_id:<account_id>",
+      "cold_start:<bool>",
+      "datadog_lambda:<version>",
+      "dd_lambda_layer:datadog-<runtime_key>_<version>",
+      "functionname:<function_name>",
+      "memorysize:1024",
+      "region:eu-west-1",
+      "resource:<function_name>",
+      "runtime:<runtime>"
+    ],
+    "v": 1
+  }
+]

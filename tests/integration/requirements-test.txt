@@ -1,0 +1,6 @@
+# Test-runner dependencies (not deployed). The deployed requirements layer is requirements.txt.
+aws-sam-cli>=1.174
+boto3>=1.35
+pytest>=8.3
+zstandard>=0.23
+packaging>=23

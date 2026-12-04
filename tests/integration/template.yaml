@@ -1,0 +1,183 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: datadog-lambda-python integration tests (deployed by tests/integration/harness/aws.py)
+
+# The harness stages build artifacts under .build/ before deploying:
+#   .build/datadog_layer.zip       the layer built by scripts/build_layers.sh
+#   .build/requirements_layer/     tests/integration/requirements.txt, pip installed into python/
+#   .build/mock_intake_layer.zip   mock_intake/mock-intake as extensions/mock-intake
+
+Parameters:
+  RunId:
+    Type: String
+  Runtime:
+    Type: String  # e.g. python3.13
+  RuntimeKey:
+    Type: String  # e.g. python313, used in function names
+  Architecture:
+    Type: String
+    AllowedValues: [x86_64, arm64]
+  LambdaRoleArn:
+    Type: String
+  DdApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+  DdApiKeySecretArn:
+    Type: String
+    Default: ""
+  MockIntakeApiKey:
+    Type: String
+    NoEcho: true
+    Description: Random per-run fake key for the extension function, so the real key is never sent to the mock intake.
+  ExtensionLayerArn:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasExtension: !Not [!Equals [!Ref ExtensionLayerArn, ""]]
+
+Globals:
+  Function:
+    Runtime: !Ref Runtime
+    Architectures: [!Ref Architecture]
+    Timeout: 15
+    MemorySize: 1024
+    Tracing: PassThrough
+    CodeUri: functions/
+
+Resources:
+  DatadogLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub integration-tests-python-${RunId}-datadog
+      ContentUri: .build/datadog_layer.zip
+      CompatibleRuntimes: [!Ref Runtime]
+
+  RequirementsLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub integration-tests-python-${RunId}-requirements
+      ContentUri: .build/requirements_layer/
+      CompatibleRuntimes: [!Ref Runtime]
+
+  # ---------------------------------------------------------------------------
+  # Baseline: library only, no extension. Traces and metrics go to CloudWatch.
+  # ---------------------------------------------------------------------------
+
+  # Metrics flushed to logs
+  AsyncMetricsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !Ref LambdaRoleArn
+      FunctionName: !Sub integration-tests-python-${RunId}-async-metrics_${RuntimeKey}
+      Handler: baseline.handle
+      Layers: [!Ref DatadogLayer, !Ref RequirementsLayer]
+      Environment:
+        Variables:
+          DD_INTEGRATION_TEST: "true"
+          DD_TRACE_ENABLED: "true"
+          DD_TRACE_MANAGED_SERVICES: "true"
+          DD_COLD_START_TRACING: "false"
+          DD_SERVICE: integration-tests-python
+          DD_API_KEY: !Ref DdApiKey
+          DD_API_KEY_SECRET_ARN: !Ref DdApiKeySecretArn
+          DD_FLUSH_TO_LOG: "true"
+
+  AsyncMetricsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/integration-tests-python-${RunId}-async-metrics_${RuntimeKey}
+      RetentionInDays: 7
+
+  # Metrics sent to the Datadog API
+  SyncMetricsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !Ref LambdaRoleArn
+      FunctionName: !Sub integration-tests-python-${RunId}-sync-metrics_${RuntimeKey}
+      Handler: baseline.handle
+      Layers: [!Ref DatadogLayer, !Ref RequirementsLayer]
+      Environment:
+        Variables:
+          DD_INTEGRATION_TEST: "true"
+          DD_TRACE_ENABLED: "true"
+          DD_TRACE_MANAGED_SERVICES: "true"
+          DD_COLD_START_TRACING: "false"
+          DD_SERVICE: integration-tests-python
+          DD_API_KEY: !Ref DdApiKey
+          DD_API_KEY_SECRET_ARN: !Ref DdApiKeySecretArn
+
+  SyncMetricsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/integration-tests-python-${RunId}-sync-metrics_${RuntimeKey}
+      RetentionInDays: 7
+
+  # ---------------------------------------------------------------------------
+  # Mock intake: a Lambda extension (mock_intake/mock-intake) serving HTTP on
+  # 127.0.0.1 next to the Datadog Extension, recording requests to the logs.
+  # ---------------------------------------------------------------------------
+
+  MockIntakeLayer:
+    Type: AWS::Serverless::LayerVersion
+    Condition: HasExtension
+    Properties:
+      LayerName: !Sub integration-tests-python-${RunId}-mock-intake
+      ContentUri: .build/mock_intake_layer.zip
+      CompatibleRuntimes: [!Ref Runtime]
+
+  # ---------------------------------------------------------------------------
+  # Extension: library + Datadog Extension, all intake traffic to the mock.
+  # ---------------------------------------------------------------------------
+
+  ExtensionFunction:
+    Type: AWS::Serverless::Function
+    Condition: HasExtension
+    Properties:
+      Role: !Ref LambdaRoleArn
+      FunctionName: !Sub integration-tests-python-${RunId}-extension_${RuntimeKey}
+      Handler: baseline.handle
+      Layers:
+        - !Ref DatadogLayer
+        - !Ref RequirementsLayer
+        - !Ref ExtensionLayerArn
+        - !Ref MockIntakeLayer
+      Environment:
+        Variables:
+          DD_TRACE_ENABLED: "true"
+          DD_TRACE_MANAGED_SERVICES: "true"
+          DD_COLD_START_TRACING: "false"
+          DD_SERVICE: integration-tests-python
+          # Never the real key: everything goes to the mock intake.
+          DD_API_KEY: !Ref MockIntakeApiKey
+          # Same base env as the extension's own fake-intake tests
+          # (datadog-lambda-extension bottlecap/tests/HARNESS.md):
+          DD_SITE: datadoghq.com
+          DD_DD_URL: http://127.0.0.1:18080
+          DD_URL: http://127.0.0.1:18080
+          DD_APM_DD_URL: http://127.0.0.1:18080
+          DD_LOGS_CONFIG_LOGS_DD_URL: http://127.0.0.1:18080
+          # The mock speaks HTTP/1.1; the default client uses h2 prior knowledge.
+          DD_HTTP_PROTOCOL: http1
+          # Anything still sent over https (trace stats follow DD_SITE) goes to a
+          # closed port and fails at once instead of reaching a real intake.
+          DD_PROXY_HTTPS: http://127.0.0.1:1
+          DD_LOG_LEVEL: debug
+          DD_SERVERLESS_FLUSH_STRATEGY: end
+
+  ExtensionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasExtension
+    Properties:
+      LogGroupName: !Sub /aws/lambda/integration-tests-python-${RunId}-extension_${RuntimeKey}
+      RetentionInDays: 7
+
+Outputs:
+  AsyncMetricsFunctionName:
+    Value: !Ref AsyncMetricsFunction
+  SyncMetricsFunctionName:
+    Value: !Ref SyncMetricsFunction
+  ExtensionFunctionName:
+    Condition: HasExtension
+    Value: !Ref ExtensionFunction

@@ -1,6 +1,8 @@
 variables:
   SKIP_E2E_TESTS: "false"
-
+  # Opt-in pytest integration suite (integration-test-pytest jobs).
+  # TODO(APMSVLS-728): set back to "false" before merging.
+  RUN_PYTEST_INTEGRATION_TESTS: "true"
 stages:
   - pre 
   - build
