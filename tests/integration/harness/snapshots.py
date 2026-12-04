@@ -89,7 +89,15 @@ def _sub_literals(value: Any, ctx: Context) -> Any:
     return value
 
 
+# User agents of the clients the handler and library use, whose versions change
+# with dependency bumps. Other user agents (such as a browser's in an input
+# event) are compared exactly.
+_CLIENT_USER_AGENT_PREFIXES = ("python-requests/", "datadogpy/")
+
+
 def _versions(value: str) -> str:
+    if not value.startswith(_CLIENT_USER_AGENT_PREFIXES):
+        return value
     return _ARCH_RE.sub("<arch>", _VERSION_RE.sub("X", value))
 
 

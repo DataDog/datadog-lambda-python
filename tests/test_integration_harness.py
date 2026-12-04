@@ -540,3 +540,14 @@ def test_dedupe_keeps_every_case_and_writes_only_needed_files(
     for rk, arch, ev, value in cases:
         path = snap.resolve(category, rk, arch, "fn", ev, tmp_path)
         assert path.read_text() == value, (rk, arch, ev)
+
+
+def test_user_agent_versions_only_normalized_for_known_clients():
+    from tests.integration.harness.snapshots import _versions
+
+    assert _versions("python-requests/2.33.1") == "python-requests/X"
+    assert _versions(
+        "datadogpy/0.52.1 (python 3.13.1; os linux; arch aarch64)"
+    ) == "datadogpy/X (python X; os linux; arch <arch>)"
+    browser = "Mozilla/5.0 (Windows NT 10.0) Chrome/80.0.3987.132 Safari/537.36"
+    assert _versions(browser) == browser

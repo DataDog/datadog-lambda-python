@@ -8,6 +8,8 @@ invariants that must hold however the snapshots are regenerated.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from .harness.settings import EVENT_NAMES
@@ -82,20 +84,37 @@ def test_return_value(case):
     }
 
 
+# Log lines a change legitimately adds, as regexes matched with re.search.
+# Lambda platform lines are already filtered out by _PLATFORM_LINE_RES in
+# harness/logs.py; add library or handler output here, not to a snapshot file.
+ALLOWED_LOG_LINES = [re.compile(p) for p in ()]
+
+
 def test_no_unexpected_log_lines(case):
     """Nothing unexpected in the logs: no warnings, prints, or tracebacks, beyond
-    the Lambda platform lines the harness already ignores. Expected output that
-    a change legitimately adds goes on an allow-list here, not in a snapshot file."""
+    the Lambda platform lines the harness already ignores and ALLOWED_LOG_LINES."""
     _, _, inv = case
-    assert inv.logs.unexpected_lines() == []
+    unexpected = [
+        line
+        for line in inv.logs.unexpected_lines()
+        if not any(r.search(line) for r in ALLOWED_LOG_LINES)
+    ]
+    assert unexpected == []
 
 
-def test_init_duration_only_on_cold_start(case):
-    # The cold_start tags are normalized out of the metrics snapshot, so they are
-    # checked here against what the Lambda runtime reports.
+def test_cold_start_tags(case):
+    """The cold_start tags are normalized out of the snapshots, so they are
+    checked here against the invocation order and what Lambda reports.
+
+    Lambda leaves Init Duration out of REPORT for proactively initialized
+    environments, so its absence does not mean a warm start. Its presence (or
+    init-phase log lines) does mean a fresh environment, which Lambda may also
+    use for a later invocation."""
     _, event_name, inv = case
-    cold = event_name == EVENT_NAMES[0]
-    assert (inv.logs.report.init_duration_ms is not None) == cold
+    new_environment = (
+        inv.logs.report.init_duration_ms is not None or bool(inv.logs.init_lines)
+    )
+    cold = event_name == EVENT_NAMES[0] or new_environment
     assert _function_span(inv).meta.get("cold_start") == str(cold).lower()
     (enhanced,) = inv.logs.metrics_named("aws.lambda.enhanced.invocations")
     assert enhanced.tag("cold_start") == str(cold).lower()
@@ -103,13 +122,24 @@ def test_init_duration_only_on_cold_start(case):
 
 def test_dynamodb_stream_metric_only_for_dynamodb_event(case):
     # Only the DynamoDB event emits this metric; it is left out of the
-    # per-function metrics snapshot.
+    # per-function metrics snapshot, so its value and tags are checked here.
     _, event_name, inv = case
     found = inv.logs.metrics_named("datadog.serverless.dynamodb.stream.type")
-    if event_name == "dynamodb":
-        assert [m.tag("streamtype") for m in found] == ["NEW_AND_OLD_IMAGES"]
-    else:
+    if event_name != "dynamodb":
         assert found == []
+        return
+    assert len(found) == 1, found
+    (metric,) = found
+    assert metric.value == 1
+    # The layer tag is the one every metric carries, which the metrics
+    # snapshot already pins down.
+    (enhanced,) = inv.logs.metrics_named("aws.lambda.enhanced.invocations")
+    layer = enhanced.tag("dd_lambda_layer")
+    assert layer is not None
+    assert metric.tags == [
+        "streamtype:NEW_AND_OLD_IMAGES",
+        "dd_lambda_layer:" + layer,
+    ]
 
 
 def test_single_trace(case):

@@ -17,7 +17,7 @@
       "http.route": "/",
       "http.status_code": "200",
       "http.url": "https://70ixmpl4fl.execute-api.us-east-2.amazonaws.com/",
-      "http.useragent": "Mozilla/X (Windows NT X; Win64; x64) AppleWebKit/X (KHTML, like Gecko) Chrome/X Safari/X",
+      "http.useragent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/80.0.3987.132 Safari/537.36",
       "language": "python",
       "peer.service": "integration-tests-python",
       "request_id": "<request_id>",
