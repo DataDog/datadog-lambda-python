@@ -406,7 +406,11 @@ def _plan(
             combos = {c for ev in events for c in effective[(fn, ev)]}
             for c in combos:
                 func_value[c] = _mode(
-                    [effective[(fn, ev)][c] for ev in events if c in effective[(fn, ev)]]
+                    [
+                        effective[(fn, ev)][c]
+                        for ev in events
+                        if c in effective[(fn, ev)]
+                    ]
                 )
             default = _mode(func_value.values())
             plan[("default", fn, None)] = default
@@ -488,7 +492,9 @@ def dedupe(
                     for arch in ARCHES:
                         c = resolve(category, child, arch, fn, ev, root)
                         p = resolve(category, parent, arch, fn, ev, root)
-                        if (c.read_text() if c else None) != (p.read_text() if p else None):
+                        if (c.read_text() if c else None) != (
+                            p.read_text() if p else None
+                        ):
                             raise ValueError(
                                 "%s %s/%s/%s differs from %s; remove %s from SHARED_RUNTIMES"
                                 % (category, child, fn, ev, parent, child)

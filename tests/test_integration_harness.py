@@ -85,10 +85,6 @@ def test_split_invocations_groups_by_request_id():
     assert warm.duration_ms == 1.0 and warm.init_duration_ms is None
 
 
-
-
-
-
 def _snapshot_as_cloudwatch_lines(path):
     """Turn a normalized, pretty-printed snapshot back into one-line-per-event
     CloudWatch output, with synthetic request IDs."""
@@ -165,8 +161,6 @@ def test_parse_intake_requests_reassembles_chunks():
 
     assert decompress(b"x", "") == b"x"
     assert decompress(zlib.compress(b"x"), "deflate") == b"x"
-
-
 
 
 def test_requirements_markers_resolved_for_target_runtime():
@@ -350,10 +344,6 @@ def test_normalize_requests_checks_header_formats():
     assert out["https://x/"]["headers"]["traceparent"] == "garbage"
 
 
-
-
-
-
 def test_span_snapshot_keeps_unmodeled_fields_and_span_pointers():
     from tests.integration.harness.snapshots import normalize_spans
 
@@ -403,14 +393,6 @@ def test_metric_snapshot_keeps_unmodeled_fields():
     assert normalize_metrics([warm], _ctx()) == normalize_metrics([cold], _ctx())
 
 
-
-
-
-
-
-
-
-
 def test_shared_runtime_folds_into_parent_and_refuses_divergence(tmp_path, monkeypatch):
     from tests.integration.harness import snapshots as snap
 
@@ -422,24 +404,41 @@ def test_shared_runtime_folds_into_parent_and_refuses_divergence(tmp_path, monke
         "python38",
         "default",
     ]
-    assert snap.variants("python310", "amd64") == ["python310-amd64", "python310", "default"]
+    assert snap.variants("python310", "amd64") == [
+        "python310-amd64",
+        "python310",
+        "default",
+    ]
     keys = ["python310", "python38", "python39"]
     same = "same\n"
     for arch in snap.ARCHES:
-        for rk, value in (("python310", same), ("python38", "old\n"), ("python39", "old\n")):
-            snap.write_current("spans", rk, arch, "fn", "ev", {}, root=tmp_path).write_text(value)
+        for rk, value in (
+            ("python310", same),
+            ("python38", "old\n"),
+            ("python39", "old\n"),
+        ):
+            snap.write_current(
+                "spans", rk, arch, "fn", "ev", {}, root=tmp_path
+            ).write_text(value)
 
     snap.dedupe(keys, root=tmp_path, functions=["fn"], events=["ev"])
     files = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json"))
     assert not any("python39" in f for f in files), files
-    assert snap.resolve("spans", "python39", "amd64", "fn", "ev", tmp_path).read_text() == "old\n"
+    assert (
+        snap.resolve("spans", "python39", "amd64", "fn", "ev", tmp_path).read_text()
+        == "old\n"
+    )
 
     # python39 diverges from python38: dedupe must refuse rather than drop its file.
-    snap.write_current("spans", "python39", "amd64", "fn", "ev", {}, root=tmp_path).write_text("new\n")
+    snap.write_current(
+        "spans", "python39", "amd64", "fn", "ev", {}, root=tmp_path
+    ).write_text("new\n")
     before = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json"))
     with pytest.raises(ValueError, match="remove python39 from SHARED_RUNTIMES"):
         snap.dedupe(keys, root=tmp_path, functions=["fn"], events=["ev"])
-    assert sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json")) == before
+    assert (
+        sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.json")) == before
+    )
 
 
 def test_split_attributes_init_and_trailing_output():
@@ -464,7 +463,8 @@ def test_split_attributes_init_and_trailing_output():
         "INIT_START Runtime Version: python:3.13.v20",
         "EXTENSION\tName: datadog-agent\tState: Ready",
         "TELEMETRY\tSubscription: ok",
-        "[WARNING]\t2026-12-01T00:00:00.123Z\t%s\tobject at 0xdeadbeef1234 leaked" % RID_1,
+        "[WARNING]\t2026-12-01T00:00:00.123Z\t%s\tobject at 0xdeadbeef1234 leaked"
+        % RID_1,
     ]
     assert inv.unexpected_lines() == [inv.other_lines[-1]]
 
@@ -531,7 +531,9 @@ def test_dedupe_keeps_every_case_and_writes_only_needed_files(
         for arch in snap.ARCHES:
             for ev in events if per_event else [None]:
                 value = _dedupe_value(rk, arch, ev)
-                snap.write_current(category, rk, arch, "fn", ev, {}, root=tmp_path).write_text(value)
+                snap.write_current(
+                    category, rk, arch, "fn", ev, {}, root=tmp_path
+                ).write_text(value)
                 cases.append((rk, arch, ev, value))
 
     snap.dedupe(keys, root=tmp_path, functions=["fn"], events=events)
@@ -546,8 +548,9 @@ def test_user_agent_versions_only_normalized_for_known_clients():
     from tests.integration.harness.snapshots import _versions
 
     assert _versions("python-requests/2.33.1") == "python-requests/X"
-    assert _versions(
-        "datadogpy/0.52.1 (python 3.13.1; os linux; arch aarch64)"
-    ) == "datadogpy/X (python X; os linux; arch <arch>)"
+    assert (
+        _versions("datadogpy/0.52.1 (python 3.13.1; os linux; arch aarch64)")
+        == "datadogpy/X (python X; os linux; arch <arch>)"
+    )
     browser = "Mozilla/5.0 (Windows NT 10.0) Chrome/80.0.3987.132 Safari/537.36"
     assert _versions(browser) == browser

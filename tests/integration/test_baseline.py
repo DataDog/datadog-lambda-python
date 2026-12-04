@@ -59,7 +59,10 @@ EXPECTED_RETURN_IDS = {
     "sns": (None, ["95df01b4-ee98-5cb9-9903-4c221d41eb5e"]),
     "sqs": (
         None,
-        ["059f36b4-87a3-44ab-83d2-661975830a7d", "2e1424d4-f796-459a-8184-9c92662be6da"],
+        [
+            "059f36b4-87a3-44ab-83d2-661975830a7d",
+            "2e1424d4-f796-459a-8184-9c92662be6da",
+        ],
     ),
     "websocket": ("Fc5S3EvdGjQFtsQ=", []),
 }
@@ -111,8 +114,8 @@ def test_cold_start_tags(case):
     init-phase log lines) does mean a fresh environment, which Lambda may also
     use for a later invocation."""
     _, event_name, inv = case
-    new_environment = (
-        inv.logs.report.init_duration_ms is not None or bool(inv.logs.init_lines)
+    new_environment = inv.logs.report.init_duration_ms is not None or bool(
+        inv.logs.init_lines
     )
     cold = event_name == EVENT_NAMES[0] or new_environment
     assert _function_span(inv).meta.get("cold_start") == str(cold).lower()
