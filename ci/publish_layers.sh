@@ -108,7 +108,7 @@ echo "layer name: $layer"
 
 if [[ "$STAGE" =~ ^(staging|sandbox|gov-staging)$ ]]; then
     # Deploy latest version
-    latest_version=$(aws lambda list-layer-versions --region $REGION --layer-name $layer --query 'LayerVersions[0].Version || `0`')
+    latest_version=$(aws lambda list-layer-versions --region $REGION --layer-name $layer --max-items 1 --query 'LayerVersions[0].Version || `0`')
     VERSION=$(($latest_version + 1))
 else
     # Running on prod
@@ -136,7 +136,7 @@ printf "[$REGION] Starting publishing layers...\n"
 aws_cli_python_version_key="${AWS_CLI_PYTHON_VERSIONS[$index]}"
 layer_path="${LAYER_PATHS[$index]}"
 
-latest_version=$(aws lambda list-layer-versions --region $REGION --layer-name $layer --query 'LayerVersions[0].Version || `0`')
+latest_version=$(aws lambda list-layer-versions --region $REGION --layer-name $layer --max-items 1 --query 'LayerVersions[0].Version || `0`')
 if [ $latest_version -ge $VERSION ]; then
     printf "[$REGION] Layer $layer version $VERSION already exists in region $REGION, skipping...\n"
     exit 0

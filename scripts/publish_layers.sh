@@ -141,7 +141,7 @@ do
     echo "Starting publishing layer for region $region..."
     # Publish the layers for each version of python
     for layer_name in "${LAYERS[@]}"; do
-        latest_version=$(aws lambda list-layer-versions --region $region --layer-name $layer_name --query 'LayerVersions[0].Version || `0`')
+        latest_version=$(aws lambda list-layer-versions --region $region --layer-name $layer_name --max-items 1 --query 'LayerVersions[0].Version || `0`')
         if [ $latest_version -ge $VERSION ]; then
             echo "Layer $layer_name version $VERSION already exists in region $region, skipping..."
             continue

@@ -168,6 +168,11 @@ sign-layer ({{ $runtime.name }}-{{ $runtime.arch }}):
 
 publish-layer-{{ $environment_name }} ({{ $runtime.name }}-{{ $runtime.arch }}):
   stage: publish
+  variables:
+    # Lambda allows 15 control-plane requests/s per account and region, shared by every
+    # pipeline publishing to it: back off and retry throttled AWS calls instead of failing.
+    AWS_RETRY_MODE: standard
+    AWS_MAX_ATTEMPTS: "10"
   tags: ["arch:amd64"]
   image: registry.ddbuild.io/images/docker:29.4.0-noble-py3
   rules:
