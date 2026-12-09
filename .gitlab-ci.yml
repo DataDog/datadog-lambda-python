@@ -14,8 +14,10 @@ generator:
   image: registry.ddbuild.io/images/mirror/golang:alpine
   tags: ["arch:amd64"]
   cache: *go-cache
+  variables:
+    GOPROXY: "https://depot-read-api-go.us1.ddbuild.io/magicmirror/magicmirror/@current/"
   script:
-    - apk add --no-cache gomplate
+    - go install github.com/hairyhenderson/gomplate/v5/cmd/gomplate@v5.2.0
     - gomplate --config ci/config.yaml
   artifacts:
     paths:
