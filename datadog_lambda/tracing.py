@@ -430,7 +430,7 @@ def _dsm_set_sqs_batch_checkpoints(records):
     if not config.data_streams_enabled or not records:
         return False
 
-    for record in records:
+    for record in reversed(records):
         try:
             carrier, is_eventbridge = _extract_eventbridge_sqs_record_context(record)
             if not is_eventbridge:
@@ -484,11 +484,11 @@ def _extract_sqs_record_message_attribute_context(record):
     (EventBridge deliveries alongside SNS deliveries on the same queue) does
     not lose the SNS DSM context.
     """
-    msg_attributes = record.get("messageAttributes")
-
-    if not msg_attributes:
-        sns_record = _parse_sns_notification_from_sqs_body(record) or {}
+    sns_record = _parse_sns_notification_from_sqs_body(record)
+    if sns_record is not None:
         msg_attributes = sns_record.get("MessageAttributes") or {}
+    else:
+        msg_attributes = record.get("messageAttributes") or {}
 
     return _decode_dd_message_attribute(msg_attributes.get("_datadog"))
 
@@ -580,8 +580,13 @@ def extract_context_from_kinesis_event(event, lambda_context):
     records = event.get("Records") or []
     if config.data_streams_enabled:
         carriers = [_extract_kinesis_record_context(record) for record in records]
-        for record, carrier in zip(records, carriers):
-            _dsm_set_checkpoint(carrier, "kinesis", record.get("eventSourceARN", ""))
+        for record, carrier in zip(reversed(records), reversed(carriers)):
+            try:
+                _dsm_set_checkpoint(
+                    carrier, "kinesis", record.get("eventSourceARN", "")
+                )
+            except Exception:
+                logger.debug("Failed to set DSM checkpoint for a Kinesis record.")
     else:
         carriers = [_extract_kinesis_record_context(records[0])] if records else []
 
@@ -601,7 +606,10 @@ def _extract_kinesis_record_context(record):
             return None
         import base64
 
-        data_obj = json.loads(base64.b64decode(data))
+        decoded = base64.b64decode(data)
+        if b"_datadog" not in decoded:
+            return None
+        data_obj = json.loads(decoded)
         dd_ctx = data_obj.get("_datadog") if isinstance(data_obj, dict) else None
         return dd_ctx if isinstance(dd_ctx, dict) and dd_ctx else None
     except Exception as e:
