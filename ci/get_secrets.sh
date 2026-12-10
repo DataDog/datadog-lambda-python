@@ -33,9 +33,10 @@ _ensure_vault_cli() {
         return 0
     fi
 
-    existing_vault_path="$(command -v vault 2>/dev/null || true)"
+    # Resolve symlinks, relative PATH entries and trailing slashes before comparing.
+    existing_vault_path="$(realpath -e -- "$(command -v vault 2>/dev/null)" 2>/dev/null || true)"
     case "${existing_vault_path}" in
-        "${TMPDIR:-/tmp}"/* | /tmp/* | /var/tmp/*) ;;
+        "$(realpath -m -- "${TMPDIR:-/tmp}")"/* | "$(realpath -m /tmp)"/* | "$(realpath -m /var/tmp)"/*) ;;
         "") ;;
         *) return 0 ;;
     esac
@@ -43,27 +44,27 @@ _ensure_vault_cli() {
     case "${VAULT_CLI_VERSION}:${arch}" in
         1.18.5:amd64) vault_sha256=dfd8619affbc6449a2f8b23a04f1e8632a00e9b8010b49f7f5daf253d181129d ;;
         1.18.5:arm64) vault_sha256=5048f3b08126b2578b2a919e2ee7e5afbbd070ef5bb3ecf92c9e06227675310c ;;
-        *) printf "[Error] No pinned Vault checksum for version/platform: %s/linux-%s\n" "${VAULT_CLI_VERSION}" "${arch}" >&2; return 1 ;;
+        *) printf "[Error] No pinned Vault checksum for version/platform: %s/linux-%s\n" "${VAULT_CLI_VERSION}" "${arch}" >&2; exit 1 ;;
     esac
 
-    install_dir="$(mktemp -d "${TMPDIR:-/tmp}/vault-cli-${VAULT_CLI_VERSION}-${arch}.XXXXXX")" || return 1
+    install_dir="$(mktemp -d "${TMPDIR:-/tmp}/vault-cli-${VAULT_CLI_VERSION}-${arch}.XXXXXX")" || exit 1
     apt-get update -qq && apt-get install -y -qq curl unzip
     printf "Installing vault CLI %s (%s)...\n" "$VAULT_CLI_VERSION" "$arch"
     if ! curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused \
         "https://releases.hashicorp.com/vault/${VAULT_CLI_VERSION}/vault_${VAULT_CLI_VERSION}_linux_${arch}.zip" \
         -o "${install_dir}/vault.zip"; then
         rm -rf "${install_dir}"
-        return 1
+        exit 1
     fi
     if ! echo "${vault_sha256}  ${install_dir}/vault.zip" | sha256sum -c -; then
         rm -rf "${install_dir}"
         printf "[Error] Vault CLI checksum verification failed.\n" >&2
-        return 1
+        exit 1
     fi
     if ! unzip -qo "${install_dir}/vault.zip" -d "$install_dir"; then
         rm -rf "${install_dir}"
         printf "[Error] Failed to extract Vault CLI archive.\n" >&2
-        return 1
+        exit 1
     fi
     rm -f "${install_dir}/vault.zip"
     export PATH="${install_dir}:${PATH}"
