@@ -19,26 +19,15 @@ set -e
 
 VAULT_SECRETS_PATH="kv/k8s/gitlab-runner/datadog-lambda-python/secrets"
 VAULT_CLI_VERSION="${VAULT_CLI_VERSION:-1.18.5}"
-_VAULT_CLI_INSTALLED_PATH=""
 
 _ensure_vault_cli() {
-    local arch install_dir vault_sha256 existing_vault_path
+    command -v vault >/dev/null 2>&1 && return
+
+    local arch install_dir vault_sha256
     case "$(uname -m)" in
         x86_64 | amd64) arch=amd64 ;;
         aarch64 | arm64) arch=arm64 ;;
         *) printf "[Error] Unsupported architecture: %s\n" "$(uname -m)" >&2; exit 1 ;;
-    esac
-
-    if [ -n "${_VAULT_CLI_INSTALLED_PATH}" ] && [ -x "${_VAULT_CLI_INSTALLED_PATH}" ]; then
-        return 0
-    fi
-
-    # Resolve symlinks, relative PATH entries and trailing slashes before comparing.
-    existing_vault_path="$(realpath -e -- "$(command -v vault 2>/dev/null)" 2>/dev/null || true)"
-    case "${existing_vault_path}" in
-        "$(realpath -m -- "${TMPDIR:-/tmp}")"/* | "$(realpath -m /tmp)"/* | "$(realpath -m /var/tmp)"/*) ;;
-        "") ;;
-        *) return 0 ;;
     esac
 
     case "${VAULT_CLI_VERSION}:${arch}" in
@@ -68,7 +57,6 @@ _ensure_vault_cli() {
     fi
     rm -f "${install_dir}/vault.zip"
     export PATH="${install_dir}:${PATH}"
-    _VAULT_CLI_INSTALLED_PATH="${install_dir}/vault"
 }
 
 _get_dd_api_key() {
