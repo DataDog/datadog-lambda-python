@@ -48,6 +48,7 @@ from datadog_lambda.tracing import (
     _dsm_set_checkpoint,
     _dsm_set_eventbridge_checkpoint,
     extract_context_from_kinesis_event,
+    _extract_kinesis_record_context,
     extract_context_from_sqs_or_sns_event_or_context,
     extract_context_from_eventbridge_event,
 )
@@ -3266,6 +3267,130 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         self.mock_checkpoint.assert_not_called()
 
+    def test_sqs_checkpoints_every_record_in_reverse(self):
+        queue_arn = "arn:aws:sqs:us-east-1:123456789012:test-queue"
+
+        def record(dd_data):
+            attributes = {}
+            if dd_data is not None:
+                attributes["_datadog"] = {
+                    "dataType": "String",
+                    "stringValue": json.dumps(dd_data),
+                }
+            return {
+                "eventSourceARN": queue_arn,
+                "messageAttributes": attributes,
+                "eventSource": "aws:sqs",
+            }
+
+        event = {
+            "Records": [
+                record(None),
+                record({"dd-pathway-ctx-base64": "second"}),
+                record({"dd-pathway-ctx-base64": "third"}),
+            ]
+        }
+
+        extract_context_from_sqs_or_sns_event_or_context(
+            event, self.lambda_context, parse_event_source(event)
+        )
+
+        self.assertEqual(self.mock_checkpoint.call_count, 3)
+        calls = self.mock_checkpoint.call_args_list
+        self.assertEqual([c.args[0] for c in calls], ["sqs"] * 3)
+        self.assertEqual([c.args[1] for c in calls], [queue_arn] * 3)
+        self.assertEqual(
+            [c.args[2]("dd-pathway-ctx-base64") for c in calls],
+            ["third", "second", None],
+        )
+
+    def test_sqs_xray_header_record_still_checkpoints(self):
+        event = {
+            "Records": [
+                {
+                    "eventSourceARN": "arn:aws:sqs:us-east-1:123456789012:test-queue",
+                    "messageAttributes": {},
+                    "attributes": {
+                        "AWSTraceHeader": "Root=1-654321ab-000000001234567890abcdef;Parent=0123456789abcdef;Sampled=1"
+                    },
+                    "eventSource": "aws:sqs",
+                }
+            ]
+        }
+
+        extract_context_from_sqs_or_sns_event_or_context(
+            event, self.lambda_context, parse_event_source(event)
+        )
+
+        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        args, _ = self.mock_checkpoint.call_args
+        self.assertEqual(args[2]("dd-pathway-ctx-base64"), None)
+
+    @staticmethod
+    def _sns_to_sqs_record(queue_arn, dd_data, message_attributes=None):
+        notification = {
+            "Type": "Notification",
+            "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
+            "MessageAttributes": {},
+            "Message": "test message",
+        }
+        if dd_data is not None:
+            notification["MessageAttributes"]["_datadog"] = {
+                "Type": "String",
+                "Value": json.dumps(dd_data),
+            }
+        record = {
+            "eventSourceARN": queue_arn,
+            "body": json.dumps(notification),
+            "eventSource": "aws:sqs",
+        }
+        if message_attributes is not None:
+            record["messageAttributes"] = message_attributes
+        return record
+
+    def test_sns_to_sqs_batch_checkpoints_each_record_with_own_carrier(self):
+        queue_arn = "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        event = {
+            "Records": [
+                self._sns_to_sqs_record(queue_arn, {"dd-pathway-ctx-base64": "first"}),
+                self._sns_to_sqs_record(queue_arn, None),
+                self._sns_to_sqs_record(queue_arn, {"dd-pathway-ctx-base64": "third"}),
+            ]
+        }
+
+        extract_context_from_sqs_or_sns_event_or_context(
+            event, self.lambda_context, parse_event_source(event)
+        )
+
+        calls = self.mock_checkpoint.call_args_list
+        self.assertEqual([c.args[1] for c in calls], [queue_arn] * 3)
+        self.assertEqual(
+            [c.args[2]("dd-pathway-ctx-base64") for c in calls],
+            ["third", None, "first"],
+        )
+
+    def test_sns_to_sqs_record_prefers_sns_envelope_over_sqs_attributes(self):
+        queue_arn = "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        event = {
+            "Records": [
+                self._sns_to_sqs_record(
+                    queue_arn,
+                    {"dd-pathway-ctx-base64": "sns-ctx"},
+                    message_attributes={
+                        "other": {"dataType": "String", "stringValue": "x"}
+                    },
+                )
+            ]
+        }
+
+        extract_context_from_sqs_or_sns_event_or_context(
+            event, self.lambda_context, parse_event_source(event)
+        )
+
+        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        args, _ = self.mock_checkpoint.call_args
+        self.assertEqual(args[2]("dd-pathway-ctx-base64"), "sns-ctx")
+
     @patch("datadog_lambda.config.Config.data_streams_enabled", False)
     def test_sqs_data_streams_disabled(self):
         context_json = {"dd-pathway-ctx-base64": "12345"}
@@ -3960,6 +4085,172 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         _dsm_set_checkpoint(context_json, event_type, arn)
 
+    @staticmethod
+    def _kinesis_record(stream_arn, payload):
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        return {
+            "eventSourceARN": stream_arn,
+            "kinesis": {"data": base64.b64encode(data).decode()},
+        }
+
+    def test_kinesis_checkpoints_every_record_in_reverse(self):
+        stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
+        event = {
+            "Records": [
+                self._kinesis_record(stream_arn, {"message": "no context"}),
+                self._kinesis_record(
+                    stream_arn, {"_datadog": {"dd-pathway-ctx-base64": "second"}}
+                ),
+                self._kinesis_record(
+                    stream_arn, {"_datadog": {"dd-pathway-ctx-base64": "third"}}
+                ),
+            ]
+        }
+
+        extract_context_from_kinesis_event(event, self.lambda_context)
+
+        self.assertEqual(self.mock_checkpoint.call_count, 3)
+        calls = self.mock_checkpoint.call_args_list
+        self.assertEqual([c.args[0] for c in calls], ["kinesis"] * 3)
+        self.assertEqual([c.args[1] for c in calls], [stream_arn] * 3)
+        self.assertEqual(
+            [c.args[2]("dd-pathway-ctx-base64") for c in calls],
+            ["third", "second", None],
+        )
+
+    def test_kinesis_utf8_data_propagates_context(self):
+        stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
+        dd_data = {
+            "dd-pathway-ctx-base64": "12345",
+            "x-datadog-trace-id": "123",
+            "x-datadog-parent-id": "456",
+            "x-datadog-sampling-priority": "1",
+        }
+        event = {
+            "Records": [
+                self._kinesis_record(
+                    stream_arn, {"message": "€ — 日本 é", "_datadog": dd_data}
+                )
+            ]
+        }
+
+        context = extract_context_from_kinesis_event(event, self.lambda_context)
+
+        self.assertEqual(context.trace_id, 123)
+        self.assertEqual(context.span_id, 456)
+        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        args, _ = self.mock_checkpoint.call_args
+        self.assertEqual(args[2]("dd-pathway-ctx-base64"), "12345")
+
+    def test_kinesis_trace_context_comes_from_first_record(self):
+        stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
+        event = {
+            "Records": [
+                self._kinesis_record(
+                    stream_arn,
+                    {
+                        "_datadog": {
+                            "x-datadog-trace-id": "111",
+                            "x-datadog-parent-id": "222",
+                        }
+                    },
+                ),
+                self._kinesis_record(
+                    stream_arn,
+                    {
+                        "_datadog": {
+                            "x-datadog-trace-id": "333",
+                            "x-datadog-parent-id": "444",
+                        }
+                    },
+                ),
+            ]
+        }
+
+        context = extract_context_from_kinesis_event(event, self.lambda_context)
+
+        self.assertEqual(context.trace_id, 111)
+        self.assertEqual(context.span_id, 222)
+
+    @patch("datadog_lambda.config.Config.data_streams_enabled", False)
+    def test_kinesis_data_streams_disabled_decodes_only_first_record(self):
+        stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
+        event = {
+            "Records": [
+                self._kinesis_record(
+                    stream_arn,
+                    {
+                        "_datadog": {
+                            "x-datadog-trace-id": "111",
+                            "x-datadog-parent-id": "222",
+                        }
+                    },
+                ),
+                self._kinesis_record(stream_arn, {"_datadog": {"x": "y"}}),
+            ]
+        }
+
+        with patch(
+            "datadog_lambda.tracing._extract_kinesis_record_context",
+            wraps=_extract_kinesis_record_context,
+        ) as extract:
+            context = extract_context_from_kinesis_event(event, self.lambda_context)
+
+        self.assertEqual(extract.call_count, 1)
+        self.assertEqual(context.trace_id, 111)
+        self.mock_checkpoint.assert_not_called()
+
+    def test_kinesis_malformed_records_checkpoint_without_parent(self):
+        stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
+
+        def raw_record(data):
+            return {"eventSourceARN": stream_arn, "kinesis": {"data": data}}
+
+        event = {
+            "Records": [
+                self._kinesis_record(
+                    stream_arn, {"_datadog": {"dd-pathway-ctx-base64": "first"}}
+                ),
+                raw_record("_datadog%%%not-base64"),
+                raw_record(base64.b64encode(b"_datadog is not json").decode()),
+                self._kinesis_record(stream_arn, {"_datadog": "not-a-dict"}),
+                self._kinesis_record(
+                    stream_arn, {"_datadog": {"dd-pathway-ctx-base64": "last"}}
+                ),
+            ]
+        }
+
+        extract_context_from_kinesis_event(event, self.lambda_context)
+
+        calls = self.mock_checkpoint.call_args_list
+        self.assertEqual([c.args[1] for c in calls], [stream_arn] * 5)
+        self.assertEqual(
+            [c.args[2]("dd-pathway-ctx-base64") for c in calls],
+            ["last", None, None, None, "first"],
+        )
+
+    def test_kinesis_non_dict_record_does_not_raise(self):
+        stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
+        event = {
+            "Records": [
+                self._kinesis_record(
+                    stream_arn,
+                    {
+                        "_datadog": {
+                            "x-datadog-trace-id": "111",
+                            "x-datadog-parent-id": "222",
+                        }
+                    },
+                ),
+                "not-a-record",
+            ]
+        }
+
+        context = extract_context_from_kinesis_event(event, self.lambda_context)
+
+        self.assertEqual(context.trace_id, 111)
+        self.assertEqual(self.mock_checkpoint.call_count, 1)
+
     # EVENTBRIDGE -> SQS TESTS
 
     @staticmethod
@@ -4017,8 +4308,8 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         )
 
         self.assertEqual(self.mock_checkpoint.call_count, 2)
-        first_args, _ = self.mock_checkpoint.call_args_list[0]
-        second_args, _ = self.mock_checkpoint.call_args_list[1]
+        first_args, _ = self.mock_checkpoint.call_args_list[1]
+        second_args, _ = self.mock_checkpoint.call_args_list[0]
         self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
         self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "ctx-1")
         self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))
@@ -4055,8 +4346,8 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         )
 
         self.assertEqual(self.mock_checkpoint.call_count, 2)
-        first_args, _ = self.mock_checkpoint.call_args_list[0]
-        second_args, _ = self.mock_checkpoint.call_args_list[1]
+        first_args, _ = self.mock_checkpoint.call_args_list[1]
+        second_args, _ = self.mock_checkpoint.call_args_list[0]
         self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
         self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "eb-ctx")
         self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))
@@ -4096,8 +4387,8 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         )
 
         self.assertEqual(self.mock_checkpoint.call_count, 2)
-        first_args, _ = self.mock_checkpoint.call_args_list[0]
-        second_args, _ = self.mock_checkpoint.call_args_list[1]
+        first_args, _ = self.mock_checkpoint.call_args_list[1]
+        second_args, _ = self.mock_checkpoint.call_args_list[0]
         self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
         self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "sqs-ctx")
         self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))
@@ -4145,8 +4436,8 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         )
 
         self.assertEqual(self.mock_checkpoint.call_count, 2)
-        first_args, _ = self.mock_checkpoint.call_args_list[0]
-        second_args, _ = self.mock_checkpoint.call_args_list[1]
+        first_args, _ = self.mock_checkpoint.call_args_list[1]
+        second_args, _ = self.mock_checkpoint.call_args_list[0]
         self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
         self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "eb-ctx")
         # The SNS record is consumed from the SQS queue, so it keeps SQS
@@ -4188,8 +4479,8 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         )
 
         self.assertEqual(self.mock_checkpoint.call_count, 2)
-        first_args, _ = self.mock_checkpoint.call_args_list[0]
-        second_args, _ = self.mock_checkpoint.call_args_list[1]
+        first_args, _ = self.mock_checkpoint.call_args_list[1]
+        second_args, _ = self.mock_checkpoint.call_args_list[0]
         self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
         self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "eb-ctx")
         self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))

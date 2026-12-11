@@ -292,17 +292,11 @@ def extract_context_from_sqs_or_sns_event_or_context(
     source_arn = ""
     event_type = "sqs" if event_source.equals(EventTypes.SQS) else "sns"
 
-    # EventBridge => SQS. `dsm_handled` is True when the batch contained at
-    # least one EventBridge delivery and DSM checkpoints were already set
-    # per-record; in that case the regular SQS path below must not set another
-    # checkpoint for the first record or it would be double counted.
-    dsm_handled = False
+    dsm_handled = event_type == "sqs" and _dsm_set_sqs_batch_checkpoints(
+        event.get("Records")
+    )
     try:
-        (
-            context,
-            is_eventbridge_sqs,
-            dsm_handled,
-        ) = _extract_context_from_eventbridge_sqs_event(event)
+        context, is_eventbridge_sqs = _extract_context_from_eventbridge_sqs_event(event)
         if is_eventbridge_sqs:
             if _is_context_complete(context):
                 return context
@@ -408,90 +402,45 @@ def _extract_context_from_eventbridge_sqs_event(event):
     This is only possible if first record in `Records` contains a
     `body` field which contains the EventBridge `detail` as a JSON string.
 
-    Returns a tuple ``(context, is_eventbridge_sqs, dsm_handled)``:
-
-    * ``context`` / ``is_eventbridge_sqs`` describe the trace context and are
-      derived only from the first record, since that is the record whose trace
-      context becomes the Lambda's parent.
-    * ``dsm_handled`` reports whether this function already set DSM checkpoints
-      for the batch. It is ``True`` whenever *any* record in the batch is an
-      EventBridge delivery, so the caller must not set its own SQS checkpoint
-      (which would double count the first record).
+    Returns a tuple ``(context, is_eventbridge_sqs)``, derived only from the
+    first record, since that is the record whose trace context becomes the
+    Lambda's parent.
     """
     records = event.get("Records")
     if not records:
-        return None, False, False
+        return None, False
 
-    first_record = records[0]
-    dd_context, is_eventbridge_sqs = _extract_eventbridge_sqs_record_context(
-        first_record
-    )
-
-    # Set a consume checkpoint for every record in the batch whenever the batch
-    # contains at least one EventBridge delivery. Each record is classified
-    # independently so a mixed batch (EventBridge deliveries alongside direct
-    # SQS sends, in either order) uses the correct carrier per record. The
-    # message is consumed from the SQS queue, so it follows SQS conventions
-    # (type:sqs, topic:queue ARN).
-    dsm_handled = _dsm_set_eventbridge_sqs_batch_checkpoints(records)
+    dd_context, is_eventbridge_sqs = _extract_eventbridge_sqs_record_context(records[0])
 
     if not is_eventbridge_sqs:
-        return None, False, dsm_handled
+        return None, False
 
     if is_step_function_event(dd_context):
         try:
-            return (
-                extract_context_from_step_functions(dd_context, None),
-                True,
-                dsm_handled,
-            )
+            return extract_context_from_step_functions(dd_context, None), True
         except Exception:
             logger.debug(
                 "Failed to extract Step Functions context from EventBridge to SQS event."
             )
 
-    return propagator.extract(dd_context), True, dsm_handled
+    return propagator.extract(dd_context), True
 
 
-def _dsm_set_eventbridge_sqs_batch_checkpoints(records):
-    """Set a per-record SQS DSM consume checkpoint for an EventBridge -> SQS
-    batch.
-
-    Returns ``True`` when the batch contains at least one EventBridge delivery
-    (and checkpoints were therefore this function's responsibility), otherwise
-    ``False`` so the caller can fall back to its regular SQS checkpoint path.
-    Each record is classified independently: EventBridge records use the
-    carrier embedded in ``body.detail._datadog`` while other records fall back
-    to the SQS ``messageAttributes._datadog`` carrier.
-    """
-    if not config.data_streams_enabled:
+def _dsm_set_sqs_batch_checkpoints(records):
+    if not config.data_streams_enabled or not records:
         return False
 
-    record_carriers = []
-    batch_has_eventbridge = False
-    for record in records:
-        record_context, is_eventbridge_record = _extract_eventbridge_sqs_record_context(
-            record
-        )
-        if is_eventbridge_record:
-            batch_has_eventbridge = True
-        else:
-            try:
-                record_context = _extract_sqs_record_message_attribute_context(record)
-            except Exception:
-                record_context = None
-        record_carriers.append(record_context)
-
-    if not batch_has_eventbridge:
-        return False
-
-    for record, record_context in zip(records, record_carriers):
+    for record in reversed(records):
         try:
-            _dsm_set_checkpoint(record_context, "sqs", record.get("eventSourceARN", ""))
+            carrier, is_eventbridge = _extract_eventbridge_sqs_record_context(record)
+            if not is_eventbridge:
+                carrier = _extract_sqs_record_message_attribute_context(record)
         except Exception:
-            logger.debug(
-                "Failed to set DSM checkpoint for an EventBridge to SQS record."
-            )
+            carrier = None
+        try:
+            _dsm_set_checkpoint(carrier, "sqs", record.get("eventSourceARN", ""))
+        except Exception:
+            logger.debug("Failed to set DSM checkpoint for an SQS record.")
 
     return True
 
@@ -535,11 +484,11 @@ def _extract_sqs_record_message_attribute_context(record):
     (EventBridge deliveries alongside SNS deliveries on the same queue) does
     not lose the SNS DSM context.
     """
-    msg_attributes = record.get("messageAttributes")
-
-    if not msg_attributes:
-        sns_record = _parse_sns_notification_from_sqs_body(record) or {}
+    sns_record = _parse_sns_notification_from_sqs_body(record)
+    if sns_record is not None:
         msg_attributes = sns_record.get("MessageAttributes") or {}
+    else:
+        msg_attributes = record.get("messageAttributes") or {}
 
     return _decode_dd_message_attribute(msg_attributes.get("_datadog"))
 
@@ -628,31 +577,44 @@ def extract_context_from_kinesis_event(event, lambda_context):
     Extract datadog trace context from a Kinesis Stream's base64 encoded data string
     Set a DSM checkpoint if DSM is enabled and the method for context propagation is supported.
     """
-    source_arn = ""
-    try:
-        record = get_first_record(event)
-        source_arn = record.get("eventSourceARN", "")
-        kinesis = record.get("kinesis")
-        if not kinesis:
-            return extract_context_from_lambda_context(lambda_context)
-        data = kinesis.get("data")
-        if data:
-            import base64
+    records = event.get("Records") or []
+    if config.data_streams_enabled:
+        carriers = [_extract_kinesis_record_context(record) for record in records]
+        for record, carrier in zip(reversed(records), reversed(carriers)):
+            try:
+                _dsm_set_checkpoint(
+                    carrier, "kinesis", record.get("eventSourceARN", "")
+                )
+            except Exception:
+                logger.debug("Failed to set DSM checkpoint for a Kinesis record.")
+    else:
+        carriers = [_extract_kinesis_record_context(records[0])] if records else []
 
-            b64_bytes = data.encode("ascii")
-            str_bytes = base64.b64decode(b64_bytes)
-            data_str = str_bytes.decode("ascii")
-            data_obj = json.loads(data_str)
-            dd_ctx = data_obj.get("_datadog")
-            if dd_ctx:
-                context = propagator.extract(dd_ctx)
-                _dsm_set_checkpoint(dd_ctx, "kinesis", source_arn)
-                return context
+    dd_ctx = carriers[0] if carriers else None
+    if dd_ctx:
+        try:
+            return propagator.extract(dd_ctx)
+        except Exception as e:
+            logger.debug("The trace extractor returned with error %s", e)
+    return extract_context_from_lambda_context(lambda_context)
+
+
+def _extract_kinesis_record_context(record):
+    try:
+        data = record.get("kinesis", {}).get("data")
+        if not data:
+            return None
+        import base64
+
+        decoded = base64.b64decode(data)
+        if b"_datadog" not in decoded:
+            return None
+        data_obj = json.loads(decoded)
+        dd_ctx = data_obj.get("_datadog") if isinstance(data_obj, dict) else None
+        return dd_ctx if isinstance(dd_ctx, dict) and dd_ctx else None
     except Exception as e:
         logger.debug("The trace extractor returned with error %s", e)
-    # Still want to set a DSM checkpoint even if DSM context not propagated
-    _dsm_set_checkpoint(None, "kinesis", source_arn)
-    return extract_context_from_lambda_context(lambda_context)
+        return None
 
 
 def _deterministic_sha256_hash(s: str, part: str) -> int:
