@@ -215,7 +215,9 @@ def asm_start_response(
             # HTTP API, ALB, and Lambda Function URL always decode it.
             is_base64 = (
                 None
-                if event_source.equals(EventTypes.API_GATEWAY, EventSubtypes.API_GATEWAY)
+                if event_source.equals(
+                    EventTypes.API_GATEWAY, EventSubtypes.API_GATEWAY
+                )
                 else True
             )
         else:
