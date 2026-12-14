@@ -1,8 +1,10 @@
 import logging
+import re
 import urllib.parse
 from copy import deepcopy
 from typing import Any, Dict, List, Optional, Union
 
+from ddtrace import __version__ as ddtrace_version
 from ddtrace.contrib.internal.trace_utils import _get_request_header_client_ip
 from ddtrace.internal import core
 from ddtrace.internal.utils import get_blocked
@@ -17,6 +19,16 @@ from datadog_lambda.trigger import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _ddtrace_supports_parse_body_metadata(version: str = ddtrace_version) -> bool:
+    match = re.match(r"(\d+)\.(\d+)", version)
+    if not match:
+        return False
+    return (int(match.group(1)), int(match.group(2))) >= (4, 19)
+
+
+_PARSE_BODY_ACCEPTS_METADATA = _ddtrace_supports_parse_body_metadata()
 
 
 def _to_single_value_headers(headers: Dict[str, List[str]]) -> Dict[str, str]:
@@ -194,15 +206,23 @@ def asm_start_response(
         ),
     )
 
-    if isinstance(response, dict) and "statusCode" in response:
+    is_proxy_response = isinstance(response, dict) and "statusCode" in response
+    if is_proxy_response:
         body = response.get("body")
+        is_base64 = bool(response.get("isBase64Encoded", False))
     else:
         body = response
+        is_base64 = False
 
+    parse_body_args = (
+        (body, is_base64, is_proxy_response)
+        if _PARSE_BODY_ACCEPTS_METADATA
+        else (body,)
+    )
     core.dispatch(
-        # The matching listener is registered in ddtrace.appsec._handlers
+        # The matching listener is registered in ddtrace.appsec._contrib.aws_lambda
         "aws_lambda.parse_body",
-        (body,),
+        parse_body_args,
     )
 
 

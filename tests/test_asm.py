@@ -3,6 +3,7 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 from datadog_lambda.asm import (
+    _ddtrace_supports_parse_body_metadata,
     asm_start_request,
     asm_start_response,
     get_asm_blocked_response,
@@ -163,6 +164,20 @@ ASM_START_RESPONSE_TEST_CASES = [
             "X-Custom-Header": "test-value",
         },
         '{"message": "success"}',
+        True,
+    ),
+    (
+        "api_gateway_base64",
+        "api-gateway.json",
+        {
+            "statusCode": 200,
+            "headers": {"Content-Type": "application/octet-stream"},
+            "body": "aGk=",
+            "isBase64Encoded": True,
+        },
+        "200",
+        {"Content-Type": "application/octet-stream"},
+        "aGk=",
         True,
     ),
     (
@@ -336,12 +351,32 @@ def test_asm_start_request_parametrized(
 
 
 @pytest.mark.parametrize(
+    "version,expected",
+    [
+        ("3.19.1", False),
+        ("4.17.3", False),
+        ("4.18.0", False),
+        ("4.18.0rc2", False),
+        ("4.19.0rc1", True),
+        ("4.19.0", True),
+        ("4.20.1", True),
+        ("5.0.0", True),
+        ("invalid", False),
+    ],
+)
+def test_ddtrace_supports_parse_body_metadata(version, expected):
+    assert _ddtrace_supports_parse_body_metadata(version) is expected
+
+
+@pytest.mark.parametrize("accepts_metadata", [True, False])
+@pytest.mark.parametrize(
     "name,event_file,response,status_code,expected_headers,expected_body,should_dispatch",
     ASM_START_RESPONSE_TEST_CASES,
 )
 @patch("datadog_lambda.asm.core")
 def test_asm_start_response_parametrized(
     mock_core,
+    accepts_metadata,
     name,
     event_file,
     response,
@@ -363,7 +398,8 @@ def test_asm_start_response_parametrized(
 
     event_source = parse_event_source(event)
 
-    asm_start_response(mock_span, status_code, event_source, response)
+    with patch("datadog_lambda.asm._PARSE_BODY_ACCEPTS_METADATA", accepts_metadata):
+        asm_start_response(mock_span, status_code, event_source, response)
 
     if should_dispatch:
         assert mock_core.dispatch.call_count == 2
@@ -373,9 +409,20 @@ def test_asm_start_response_parametrized(
             (mock_span, status_code, expected_headers),
         )
 
+        if accepts_metadata:
+            is_proxy_response = isinstance(response, dict) and "statusCode" in response
+            is_base64 = (
+                bool(response.get("isBase64Encoded", False))
+                if is_proxy_response
+                else False
+            )
+            expected_parse_body_args = (expected_body, is_base64, is_proxy_response)
+        else:
+            expected_parse_body_args = (expected_body,)
+
         assert mock_core.dispatch.call_args_list[1].args == (
             "aws_lambda.parse_body",
-            (expected_body,),
+            expected_parse_body_args,
         )
     else:
         # Verify core.dispatch was not called for non-HTTP events
