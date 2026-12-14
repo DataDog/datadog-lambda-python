@@ -4,12 +4,16 @@ DogStatsD, instead of to the logs or the Datadog API."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 import agent_log
 from conftest import EVENT_NAMES, run_function
 
 FUNCTION_KEY = "extension-baseline"
+# Sent once per invocation by handle.py (which skips them for the drain event)
+CUSTOM_METRICS = ("hello.dog", "tests.integration.count")
 
 # Expected trigger tag and inferred span per input event (None: not set).
 EXPECTED = {
@@ -19,11 +23,15 @@ EXPECTED = {
     "eventbridge-custom": ("eventbridge", "aws.eventbridge"),
     "http-api": ("api-gateway", "aws.httpapi"),
     "kinesis": ("kinesis", "aws.kinesis"),
-    "s3": ("s3", None),
+    "s3": ("s3", "aws.s3"),
     "sns": ("sns", "aws.sns"),
     "sqs": ("sqs", "aws.sqs"),
     "websocket": ("api-gateway", "aws.apigateway.websocket"),
 }
+
+
+def _count(metrics, name):
+    return sum(1 for m in metrics if m.name == name)
 
 
 def _trace_for(traces, request_id):
@@ -42,13 +50,9 @@ def run(settings):
     def ready(records, invocations):
         traces = agent_log.all_traces(records)
         metrics = agent_log.all_metrics(records)
-        return (
-            sum(1 for m in metrics if m.name == "hello.dog") >= len(invocations)
-            and any(m.name == "tests.integration.count" for m in metrics)
-            and all(
-                _trace_for(traces, inv.request_id)[0] for inv in invocations.values()
-            )
-        )
+        return all(
+            _count(metrics, name) >= len(invocations) for name in CUSTOM_METRICS
+        ) and all(_trace_for(traces, inv.request_id)[0] for inv in invocations.values())
 
     return run_function(settings, FUNCTION_KEY, EVENT_NAMES, ready)
 
@@ -97,8 +101,8 @@ def test_trace_sent_to_agent(run, event_name):
 def test_custom_metrics_sent_to_dogstatsd(run):
     metrics = agent_log.all_metrics(run.records)
     hello = [m for m in metrics if m.name == "hello.dog"]
-    # One per test invocation; the drain invocation may add one more.
-    assert len(hello) >= len(run.invocations)
+    # Exactly one per input event: the drain invocation sends none.
+    assert len(hello) == len(run.invocations)
     for metric in hello:
         assert metric.type == "d"
         assert metric.value == 1
@@ -107,7 +111,8 @@ def test_custom_metrics_sent_to_dogstatsd(run):
         assert any(t.startswith("dd_lambda_layer:datadog-python") for t in metric.tags)
 
     counts = [m for m in metrics if m.name == "tests.integration.count"]
-    assert counts and all(m.value == 21 for m in counts)
+    assert len(counts) == len(run.invocations)
+    assert all(m.value == 21 for m in counts)
 
 
 def test_enhanced_metrics_left_to_extension(run):
@@ -118,4 +123,12 @@ def test_enhanced_metrics_left_to_extension(run):
 
 
 def test_metrics_not_written_to_logs(run):
-    assert not [line for line in run.log_lines if '"m": "hello.dog"' in line]
+    # Without the extension, metrics are printed as JSON lines like
+    # {"m":"hello.dog","v":1,...}.
+    for line in run.log_lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            assert record.get("m") not in CUSTOM_METRICS, line

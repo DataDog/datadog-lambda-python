@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+import msgpack
 import pytest
 
 INTEGRATION_DIR = Path(__file__).resolve().parent / "integration"
@@ -135,13 +136,11 @@ def _trace_record(path, body):
 
 
 def test_decode_v04_traces():
-    msgpack = pytest.importorskip("msgpack")
     record = _trace_record("/v0.4/traces", msgpack.packb([[SPAN]]))
     assert agent_log.all_traces([record]) == [[SPAN]]
 
 
 def test_decode_v05_traces():
-    msgpack = pytest.importorskip("msgpack")
     strings = ["", "svc", "aws.lambda", "res", "request_id", "abc"]
     strings += ["_sampling_priority_v1", "serverless"]
     span = [1, 2, 3, 1, 2, 0, 3, 4, 0, {4: 5}, {6: 1}, 7]
