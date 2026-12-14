@@ -108,31 +108,31 @@ function remove_stack() {
     done
 }
 
-trap remove_stack EXIT
-
 # The product tests (tests/integration/products) invoke the functions that run
 # with the fake agent layer and check what the library sent to it. They run on
-# this machine, from a virtualenv kept between local runs.
+# this machine, from a virtualenv kept between local runs. Set it up before
+# deploying, so a failed install stops the run before it creates any stack.
+product_tests_venv="${PRODUCT_TESTS_VENV:-$repo_dir_abs/.venv-integration-products}"
+if [ ! -x "$product_tests_venv/bin/pytest" ]; then
+    python3 -m venv "$product_tests_venv"
+fi
+if ! cmp -s ./products/requirements.txt "$product_tests_venv/.requirements.txt"; then
+    "$product_tests_venv/bin/pip" install --quiet -r ./products/requirements.txt
+    cp ./products/requirements.txt "$product_tests_venv/.requirements.txt"
+fi
+
 function run_product_tests() {
-    local venv_dir="${PRODUCT_TESTS_VENV:-$repo_dir_abs/.venv-integration-products}"
-    local req_stamp="$venv_dir/.requirements.txt"
-    if [ ! -x "$venv_dir/bin/pytest" ]; then
-        python3 -m venv "$venv_dir" || return 1
-    fi
-    if ! cmp -s ./products/requirements.txt "$req_stamp"; then
-        "$venv_dir/bin/pip" install --quiet -r ./products/requirements.txt &&
-            cp ./products/requirements.txt "$req_stamp" || return 1
-    fi
     local failed=0 parameters_set run_id
     for parameters_set in "${PARAMETERS_SETS[@]}"; do
         run_id=$parameters_set[2]
         echo "Running product tests for runtime $parameters_set"
         INTEGRATION_STAGE=${!run_id} INTEGRATION_RUNTIME_KEY=$parameters_set \
-            "$venv_dir/bin/pytest" ./products || failed=1
+            "$product_tests_venv/bin/pytest" ./products || failed=1
     done
     return $failed
 }
 
+trap remove_stack EXIT
 for parameters_set in "${PARAMETERS_SETS[@]}"; do
     serverless_runtime=$parameters_set[0]
     python_version=$parameters_set[1]
