@@ -77,7 +77,7 @@ functions:
   # extension-baseline: the extension code path with no product enabled
   extension-baseline_python:
     name: integration-tests-python-${sls:stage}-extension-baseline_${env:RUNTIME}
-    handler: handle.handle
+    handler: extension_baseline.handle
     runtime: ${env:SERVERLESS_RUNTIME}
     layers: ${self:custom.fakeAgentLayers}
     environment:

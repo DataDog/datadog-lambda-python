@@ -12,8 +12,12 @@ import agent_log
 from conftest import EVENT_NAMES, run_function
 
 FUNCTION_KEY = "extension-baseline"
-# Sent once per invocation by handle.py (which skips them for the drain event)
-CUSTOM_METRICS = ("hello.dog", "tests.integration.count")
+# Custom metrics extension_baseline.py sends once per invocation, tagged with
+# the request ID: name -> (value, tags)
+CUSTOM_METRICS = {
+    "hello.dog": (1, ["team:serverless", "role:hello"]),
+    "tests.integration.count": (21, ["test:integration", "role:hello"]),
+}
 
 # Expected trigger tag and inferred span per input event (None: not set).
 EXPECTED = {
@@ -30,8 +34,9 @@ EXPECTED = {
 }
 
 
-def _count(metrics, name):
-    return sum(1 for m in metrics if m.name == name)
+def _points_for(metrics, name, request_id):
+    tag = "request_id:" + request_id
+    return [m for m in metrics if m.name == name and tag in m.tags]
 
 
 def _trace_for(traces, request_id):
@@ -51,8 +56,12 @@ def run(settings):
         traces = agent_log.all_traces(records)
         metrics = agent_log.all_metrics(records)
         return all(
-            _count(metrics, name) >= len(invocations) for name in CUSTOM_METRICS
-        ) and all(_trace_for(traces, inv.request_id)[0] for inv in invocations.values())
+            _trace_for(traces, inv.request_id)[0]
+            and all(
+                _points_for(metrics, name, inv.request_id) for name in CUSTOM_METRICS
+            )
+            for inv in invocations.values()
+        )
 
     return run_function(settings, FUNCTION_KEY, EVENT_NAMES, ready)
 
@@ -98,21 +107,24 @@ def test_trace_sent_to_agent(run, event_name):
     assert any(spans_by_id.get(s["parent_id"]) is span for s in http_spans)
 
 
-def test_custom_metrics_sent_to_dogstatsd(run):
-    metrics = agent_log.all_metrics(run.records)
-    hello = [m for m in metrics if m.name == "hello.dog"]
-    # Exactly one per input event: the drain invocation sends none.
-    assert len(hello) == len(run.invocations)
-    for metric in hello:
-        assert metric.type == "d"
-        assert metric.value == 1
-        assert "team:serverless" in metric.tags
-        assert "role:hello" in metric.tags
-        assert any(t.startswith("dd_lambda_layer:datadog-python") for t in metric.tags)
-
-    counts = [m for m in metrics if m.name == "tests.integration.count"]
-    assert len(counts) == len(run.invocations)
-    assert all(m.value == 21 for m in counts)
+@pytest.mark.parametrize("event_name", EVENT_NAMES)
+@pytest.mark.parametrize("metric_name", sorted(CUSTOM_METRICS))
+def test_custom_metric_sent_to_dogstatsd(run, event_name, metric_name):
+    inv = run.invocations[event_name]
+    points = _points_for(
+        agent_log.all_metrics(run.records), metric_name, inv.request_id
+    )
+    assert len(points) == 1, "expected one %s point for request %s, got %r" % (
+        metric_name,
+        inv.request_id,
+        points,
+    )
+    (point,) = points
+    value, tags = CUSTOM_METRICS[metric_name]
+    assert point.type == "d"
+    assert point.value == value
+    assert set(tags) <= set(point.tags)
+    assert any(t.startswith("dd_lambda_layer:datadog-python") for t in point.tags)
 
 
 def test_enhanced_metrics_left_to_extension(run):

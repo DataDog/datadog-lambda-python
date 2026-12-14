@@ -6,11 +6,6 @@ from datadog_lambda.wrapper import datadog_lambda_wrapper
 
 @datadog_lambda_wrapper
 def handle(event, context):
-    # Sent by the product tests after their invocations (products/conftest.py).
-    # Return before emitting metrics, so it doesn't add to what they count.
-    if event.get("fake_agent_drain"):
-        return {"statusCode": 200, "body": {"message": "drained"}}
-
     # Parse request ID and record IDs out of the event to include in the response
     request_id = event.get("requestContext", {}).get("requestId")
     event_records = event.get("Records", [])
