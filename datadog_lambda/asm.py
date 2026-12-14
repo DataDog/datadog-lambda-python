@@ -196,6 +196,11 @@ def asm_start_response(
 
     if isinstance(response, dict) and "statusCode" in response:
         body = response.get("body")
+        core.dispatch(
+            # The matching listener is registered in ddtrace.appsec._contrib.aws_lambda
+            "aws_lambda.set_response_content_length",
+            (body, bool(response.get("isBase64Encoded", False))),
+        )
     else:
         body = response
 

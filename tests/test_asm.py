@@ -166,6 +166,20 @@ ASM_START_RESPONSE_TEST_CASES = [
         True,
     ),
     (
+        "api_gateway_base64",
+        "api-gateway.json",
+        {
+            "statusCode": 200,
+            "headers": {"Content-Type": "application/octet-stream"},
+            "body": "aGk=",
+            "isBase64Encoded": True,
+        },
+        "200",
+        {"Content-Type": "application/octet-stream"},
+        "aGk=",
+        True,
+    ),
+    (
         "api_gateway_v2_parametrized",
         "api-gateway-v2-parametrized.json",
         {
@@ -366,17 +380,28 @@ def test_asm_start_response_parametrized(
     asm_start_response(mock_span, status_code, event_source, response)
 
     if should_dispatch:
-        assert mock_core.dispatch.call_count == 2
-
-        assert mock_core.dispatch.call_args_list[0].args == (
-            "aws_lambda.start_response",
-            (mock_span, status_code, expected_headers),
+        is_proxy_response = isinstance(response, dict) and "statusCode" in response
+        expected_calls = [
+            (
+                "aws_lambda.start_response",
+                (mock_span, status_code, expected_headers),
+            ),
+        ]
+        if is_proxy_response:
+            expected_calls.append(
+                (
+                    "aws_lambda.set_response_content_length",
+                    (expected_body, bool(response.get("isBase64Encoded", False))),
+                )
+            )
+        expected_calls.append(
+            (
+                "aws_lambda.parse_body",
+                (expected_body,),
+            )
         )
 
-        assert mock_core.dispatch.call_args_list[1].args == (
-            "aws_lambda.parse_body",
-            (expected_body,),
-        )
+        assert [call.args for call in mock_core.dispatch.call_args_list] == expected_calls
     else:
         # Verify core.dispatch was not called for non-HTTP events
         mock_core.dispatch.assert_not_called()
