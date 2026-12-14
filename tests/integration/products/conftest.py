@@ -25,7 +25,10 @@ import agent_log
 import aws
 
 INPUT_EVENTS_DIR = Path(__file__).resolve().parent.parent / "input_events"
+EVENT_NAMES = sorted(p.stem for p in INPUT_EVENTS_DIR.glob("*.json"))
 LOGS_TIMEOUT_S = 120
+# Sent after the test invocations; see run_function.
+DRAIN_EVENT = {"fake_agent_drain": True}
 
 
 def load_event(name: str):
@@ -78,7 +81,11 @@ def run_function(
 ) -> FunctionRun:
     """Invoke a fake agent function once per event, then wait until its logs
     hold a REPORT line for every invocation and `ready(records, invocations)`
-    is true."""
+    is true.
+
+    The fake agent prints HTTP requests before it answers them, but it reads
+    DogStatsD datagrams in a background thread, which Lambda may freeze before
+    it prints the last ones. A final drain invocation thaws it."""
     function_name = settings.function_name(key)
     # CloudWatch timestamps come from Lambda's clock; allow for some skew.
     start_ms = int(time.time() * 1000) - 60_000
@@ -91,6 +98,7 @@ def run_function(
             inv.response,
         )
         invocations[name] = inv
+    aws.invoke(settings.region, function_name, DRAIN_EVENT)
 
     state = {}
 

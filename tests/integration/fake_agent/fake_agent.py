@@ -4,9 +4,10 @@ The fake agent layer installs a launcher at /opt/extensions/datadog-agent, the
 path datadog_lambda and ddtrace check to decide whether the Datadog Extension
 is present. So the library under test takes the same code path it takes in
 production with the extension, but what it sends to the trace agent API
-(127.0.0.1:8126) stays inside the execution environment.
+(127.0.0.1:8126) and DogStatsD (UDP 127.0.0.1:8125) stays inside the
+execution environment.
 
-Every request is written to stdout, which Lambda sends to the function's
+Every request and datagram is written to stdout, which Lambda sends to the function's
 CloudWatch log group. The tests read the records back with
 tests/integration/products/agent_log.py.
 
@@ -16,6 +17,7 @@ Standard library only, and it must run on every supported Python (3.8+).
 import base64
 import json
 import os
+import socket
 import sys
 import threading
 import urllib.request
@@ -24,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 EXTENSION_NAME = "datadog-agent"
 MARKER = "FAKE_AGENT_RECORD"
 TRACE_AGENT_PORT = 8126
+DOGSTATSD_PORT = 8125
 REDACTED_HEADERS = ("dd-api-key", "x-dd-api-key", "authorization")
 TRACE_PATHS = ("/v0.4/traces", "/v0.5/traces")
 
@@ -92,6 +95,22 @@ def serve_http(port, recorder, host="127.0.0.1"):
     return server
 
 
+def serve_dogstatsd(port, recorder, host="127.0.0.1"):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind((host, port))
+
+    def loop():
+        while True:
+            try:
+                data = sock.recv(65535)
+            except OSError:
+                return
+            recorder.record("dogstatsd", {}, data)
+
+    threading.Thread(target=loop, daemon=True).start()
+    return sock
+
+
 def _extensions_api(path, data=None, headers=None):
     url = "http://%s/2020-01-01/extension/%s" % (
         os.environ["AWS_LAMBDA_RUNTIME_API"],
@@ -102,8 +121,9 @@ def _extensions_api(path, data=None, headers=None):
 
 def main():
     recorder = Recorder()
-    # Listen before registering, so the server is up before the first invocation.
+    # Listen before registering, so everything is up before the first invocation.
     serve_http(TRACE_AGENT_PORT, recorder)
+    serve_dogstatsd(DOGSTATSD_PORT, recorder)
     response = _extensions_api(
         "register",
         data=json.dumps({"events": ["INVOKE", "SHUTDOWN"]}).encode(),

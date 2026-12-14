@@ -5,7 +5,9 @@ import http.client
 import importlib.util
 import io
 import json
+import socket
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -87,3 +89,61 @@ def test_lifecycle_record():
     assert record.kind == "lifecycle"
     assert record.fields == {"event": "ready"}
     assert not record.is_trace_request
+
+
+def test_dogstatsd_datagrams():
+    out = io.StringIO()
+    sock = fake_agent.serve_dogstatsd(0, fake_agent.Recorder(out=out))
+    try:
+        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        client.sendto(
+            b"hello.dog:1|d|#team:serverless,role:hello\ncount:21|c|@0.5|T1700000000",
+            sock.getsockname(),
+        )
+        client.close()
+        deadline = time.monotonic() + 5
+        while not out.getvalue() and time.monotonic() < deadline:
+            time.sleep(0.01)
+    finally:
+        sock.close()
+
+    (record,) = agent_log.parse_records(out.getvalue().splitlines())
+    hello, count = agent_log.all_metrics([record])
+    assert (hello.name, hello.value, hello.type) == ("hello.dog", 1, "d")
+    assert hello.tags == ["team:serverless", "role:hello"]
+    assert (count.name, count.value, count.type, count.tags) == ("count", 21, "c", [])
+
+
+SPAN = {
+    "service": "svc",
+    "name": "aws.lambda",
+    "resource": "res",
+    "trace_id": 1,
+    "span_id": 2,
+    "parent_id": 0,
+    "start": 3,
+    "duration": 4,
+    "error": 0,
+    "meta": {"request_id": "abc"},
+    "metrics": {"_sampling_priority_v1": 1},
+    "type": "serverless",
+}
+
+
+def _trace_record(path, body):
+    return agent_log.Record(kind="http", fields={"path": path}, body=body)
+
+
+def test_decode_v04_traces():
+    msgpack = pytest.importorskip("msgpack")
+    record = _trace_record("/v0.4/traces", msgpack.packb([[SPAN]]))
+    assert agent_log.all_traces([record]) == [[SPAN]]
+
+
+def test_decode_v05_traces():
+    msgpack = pytest.importorskip("msgpack")
+    strings = ["", "svc", "aws.lambda", "res", "request_id", "abc"]
+    strings += ["_sampling_priority_v1", "serverless"]
+    span = [1, 2, 3, 1, 2, 0, 3, 4, 0, {4: 5}, {6: 1}, 7]
+    record = _trace_record("/v0.5/traces", msgpack.packb([strings, [[span]]]))
+    assert agent_log.all_traces([record]) == [[SPAN]]
