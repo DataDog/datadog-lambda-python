@@ -70,4 +70,5 @@ requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"
 
 [tool.pytest.ini_options]
-addopts = "--benchmark-disable --benchmark-autosave"
+# tests/integration needs deployed AWS resources; scripts/run_integration_tests.sh runs it.
+addopts = "--benchmark-disable --benchmark-autosave --ignore=tests/integration"

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Lambda starts every executable in /opt/extensions as an external extension.
+# This file name must match the name fake_agent.py registers with, and is the
+# path datadog_lambda and ddtrace check to decide the extension is present.
+for python in /var/lang/bin/python3 python3; do
+    if command -v "$python" >/dev/null 2>&1; then
+        # -I: ignore PYTHONPATH (which points at the layers) and user site.
+        exec "$python" -I /opt/fake_agent.py
+    fi
+done
+echo "fake datadog-agent: no python3 found" >&2
+exit 1

@@ -1,0 +1,4 @@
+boto3==1.42.10
+msgpack==1.1.2
+pytest==8.4.2
+zstandard==0.25.0
