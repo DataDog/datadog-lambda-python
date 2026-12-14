@@ -207,12 +207,22 @@ def asm_start_response(
     )
 
     is_proxy_response = isinstance(response, dict) and "statusCode" in response
+    is_base64: Optional[bool]
     if is_proxy_response:
         body = response.get("body")
-        is_base64 = bool(response.get("isBase64Encoded", False))
+        if response.get("isBase64Encoded", False):
+            # REST API Gateway only decodes base64 when binaryMediaTypes and Accept match;
+            # HTTP API, ALB, and Lambda Function URL always decode it.
+            is_base64 = (
+                None
+                if event_source.equals(EventTypes.API_GATEWAY, EventSubtypes.API_GATEWAY)
+                else True
+            )
+        else:
+            is_base64 = False
     else:
         body = response
-        is_base64 = False
+        is_base64 = None
 
     parse_body_args = (
         (body, is_base64, is_proxy_response)

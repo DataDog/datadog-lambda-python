@@ -167,8 +167,22 @@ ASM_START_RESPONSE_TEST_CASES = [
         True,
     ),
     (
-        "api_gateway_base64",
+        "api_gateway_rest_base64",
         "api-gateway.json",
+        {
+            "statusCode": 200,
+            "headers": {"Content-Type": "application/octet-stream"},
+            "body": "aGk=",
+            "isBase64Encoded": True,
+        },
+        "200",
+        {"Content-Type": "application/octet-stream"},
+        "aGk=",
+        True,
+    ),
+    (
+        "api_gateway_http_base64",
+        "api-gateway-v2-parametrized.json",
         {
             "statusCode": 200,
             "headers": {"Content-Type": "application/octet-stream"},
@@ -411,11 +425,19 @@ def test_asm_start_response_parametrized(
 
         if accepts_metadata:
             is_proxy_response = isinstance(response, dict) and "statusCode" in response
-            is_base64 = (
-                bool(response.get("isBase64Encoded", False))
-                if is_proxy_response
-                else False
-            )
+            if is_proxy_response:
+                if response.get("isBase64Encoded", False):
+                    is_base64 = (
+                        None
+                        if event_source.equals(
+                            EventTypes.API_GATEWAY, EventSubtypes.API_GATEWAY
+                        )
+                        else True
+                    )
+                else:
+                    is_base64 = False
+            else:
+                is_base64 = None
             expected_parse_body_args = (expected_body, is_base64, is_proxy_response)
         else:
             expected_parse_body_args = (expected_body,)
