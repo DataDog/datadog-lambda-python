@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import time
 from dataclasses import dataclass
@@ -15,6 +16,11 @@ from botocore.config import Config
 _BOTO_CONFIG = Config(retries={"mode": "standard", "max_attempts": 10})
 
 
+@functools.lru_cache(maxsize=None)
+def _client(service: str, region: str):
+    return boto3.client(service, region_name=region, config=_BOTO_CONFIG)
+
+
 @dataclass
 class Invocation:
     request_id: str
@@ -23,7 +29,7 @@ class Invocation:
 
 
 def invoke(region: str, function_name: str, event: Any) -> Invocation:
-    client = boto3.client("lambda", region_name=region, config=_BOTO_CONFIG)
+    client = _client("lambda", region)
     result = client.invoke(
         FunctionName=function_name,
         Payload=json.dumps(event).encode(),
@@ -41,14 +47,15 @@ def invoke(region: str, function_name: str, event: Any) -> Invocation:
     )
 
 
-def read_log_lines(region: str, function_name: str, start_ms: int) -> List[str]:
-    """Every log line the function wrote since start_ms, oldest first."""
-    client = boto3.client("logs", region_name=region, config=_BOTO_CONFIG)
+def read_log_lines(
+    region: str, function_name: str, start_ms: Optional[int] = None
+) -> List[str]:
+    """Every log line the function wrote (optionally since start_ms), oldest first."""
+    client = _client("logs", region)
     events = []
-    kwargs = {
-        "logGroupName": "/aws/lambda/" + function_name,
-        "startTime": start_ms,
-    }
+    kwargs = {"logGroupName": "/aws/lambda/" + function_name}
+    if start_ms is not None:
+        kwargs["startTime"] = start_ms
     try:
         for page in client.get_paginator("filter_log_events").paginate(**kwargs):
             events.extend(page["events"])

@@ -115,9 +115,13 @@ trap remove_stack EXIT
 # this machine, from a virtualenv kept between local runs.
 function run_product_tests() {
     local venv_dir="${PRODUCT_TESTS_VENV:-$repo_dir_abs/.venv-integration-products}"
+    local req_stamp="$venv_dir/.requirements.txt"
     if [ ! -x "$venv_dir/bin/pytest" ]; then
-        python3 -m venv "$venv_dir" &&
-            "$venv_dir/bin/pip" install --quiet -r ./products/requirements.txt || return 1
+        python3 -m venv "$venv_dir" || return 1
+    fi
+    if ! cmp -s ./products/requirements.txt "$req_stamp"; then
+        "$venv_dir/bin/pip" install --quiet -r ./products/requirements.txt &&
+            cp ./products/requirements.txt "$req_stamp" || return 1
     fi
     local failed=0 parameters_set run_id
     for parameters_set in "${PARAMETERS_SETS[@]}"; do
