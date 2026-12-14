@@ -41,9 +41,13 @@ def _trace_for(traces, request_id):
 def run(settings):
     def ready(records, invocations):
         traces = agent_log.all_traces(records)
-        metric_names = {m.name for m in agent_log.all_metrics(records)}
-        return "hello.dog" in metric_names and all(
-            _trace_for(traces, inv.request_id)[0] for inv in invocations.values()
+        metrics = agent_log.all_metrics(records)
+        return (
+            sum(1 for m in metrics if m.name == "hello.dog") >= len(invocations)
+            and any(m.name == "tests.integration.count" for m in metrics)
+            and all(
+                _trace_for(traces, inv.request_id)[0] for inv in invocations.values()
+            )
         )
 
     return run_function(settings, FUNCTION_KEY, EVENT_NAMES, ready)

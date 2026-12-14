@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List
@@ -87,8 +86,6 @@ def run_function(
     DogStatsD datagrams in a background thread, which Lambda may freeze before
     it prints the last ones. A final drain invocation thaws it."""
     function_name = settings.function_name(key)
-    # CloudWatch timestamps come from Lambda's clock; allow for some skew.
-    start_ms = int(time.time() * 1000) - 60_000
     invocations = {}
     for name in event_names:
         inv = aws.invoke(settings.region, function_name, load_event(name))
@@ -100,23 +97,30 @@ def run_function(
         invocations[name] = inv
     aws.invoke(settings.region, function_name, DRAIN_EVENT)
 
-    state = {}
+    state = {"lines": [], "records": [], "reported": False}
 
     def check():
-        lines = aws.read_log_lines(settings.region, function_name, start_ms)
+        lines = aws.read_log_lines(settings.region, function_name)
         records = agent_log.parse_records(lines)
-        state.update(lines=lines, records=records)
         reported = all(
             any("REPORT RequestId: " + inv.request_id in line for line in lines)
             for inv in invocations.values()
         )
+        state.update(lines=lines, records=records, reported=reported)
         return reported and ready(records, invocations)
 
     if not aws.poll(check, LOGS_TIMEOUT_S):
-        seen = sorted({"%s %s" % (r.kind, r.path) for r in state.get("records", [])})
+        seen = sorted({"%s %s" % (r.kind, r.path) for r in state["records"]})
         pytest.fail(
-            "Timed out after %ss waiting for %s. Fake agent records seen: %r"
-            % (LOGS_TIMEOUT_S, function_name, seen)
+            "Timed out after %ss waiting for %s "
+            "(log_lines=%d, reported=%s, fake agent records seen=%r)"
+            % (
+                LOGS_TIMEOUT_S,
+                function_name,
+                len(state["lines"]),
+                state["reported"],
+                seen,
+            )
         )
     return FunctionRun(
         function_name=function_name,

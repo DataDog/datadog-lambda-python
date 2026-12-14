@@ -124,20 +124,20 @@ def main():
     # Listen before registering, so everything is up before the first invocation.
     serve_http(TRACE_AGENT_PORT, recorder)
     serve_dogstatsd(DOGSTATSD_PORT, recorder)
-    response = _extensions_api(
+    with _extensions_api(
         "register",
         data=json.dumps({"events": ["INVOKE", "SHUTDOWN"]}).encode(),
         headers={"Lambda-Extension-Name": EXTENSION_NAME},
-    )
-    extension_id = response.headers["Lambda-Extension-Identifier"]
+    ) as response:
+        extension_id = response.headers["Lambda-Extension-Identifier"]
     recorder.record("lifecycle", {"event": "ready"})
 
     while True:
-        next_event = _extensions_api(
+        with _extensions_api(
             "event/next", headers={"Lambda-Extension-Identifier": extension_id}
-        )
-        if json.loads(next_event.read()).get("eventType") == "SHUTDOWN":
-            return
+        ) as next_event:
+            if json.loads(next_event.read()).get("eventType") == "SHUTDOWN":
+                return
 
 
 if __name__ == "__main__":

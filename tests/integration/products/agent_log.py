@@ -72,6 +72,8 @@ _V05_STRING_FIELDS = ("service", "name", "resource", "type")
 def decode_traces(record: Record) -> List[List[Dict]]:
     """Decode a trace request into traces, each a list of spans as dicts with
     v0.4 field names."""
+    if not record.body:
+        return []
     import msgpack
 
     payload = msgpack.unpackb(record.body, raw=False, strict_map_key=False)
@@ -116,13 +118,16 @@ def decode_dogstatsd(record: Record) -> List[Metric]:
         if not line or line.startswith(("_e{", "_sc|")):
             continue
         name_value, _, rest = line.partition("|")
-        name, _, value = name_value.partition(":")
+        name, _, values = name_value.partition(":")
         parts = rest.split("|")
         tags: List[str] = []
         for part in parts[1:]:
             if part.startswith("#"):
                 tags = part[1:].split(",")
-        metrics.append(Metric(name=name, value=float(value), type=parts[0], tags=tags))
+        for value in values.split(":"):
+            metrics.append(
+                Metric(name=name, value=float(value), type=parts[0], tags=tags)
+            )
     return metrics
 
 
