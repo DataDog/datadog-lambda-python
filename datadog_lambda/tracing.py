@@ -437,6 +437,8 @@ def _dsm_set_sqs_batch_checkpoints(records):
                 carrier = _extract_sqs_record_message_attribute_context(record)
         except Exception:
             carrier = None
+        if not isinstance(carrier, dict):
+            carrier = None
         try:
             _dsm_set_checkpoint(carrier, "sqs", record.get("eventSourceARN", ""))
         except Exception:

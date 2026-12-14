@@ -3304,6 +3304,42 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             ["third", "second", None],
         )
 
+    def test_sqs_non_object_carrier_still_checkpoints_without_parent(self):
+        queue_arn = "arn:aws:sqs:us-east-1:123456789012:test-queue"
+
+        def record(dd_data):
+            return {
+                "eventSourceARN": queue_arn,
+                "messageAttributes": {
+                    "_datadog": {
+                        "dataType": "String",
+                        "stringValue": json.dumps(dd_data),
+                    }
+                },
+                "eventSource": "aws:sqs",
+            }
+
+        event = {
+            "Records": [
+                record({"dd-pathway-ctx-base64": "first"}),
+                record("abc"),
+                record([1, 2]),
+            ]
+        }
+
+        extract_context_from_sqs_or_sns_event_or_context(
+            event, self.lambda_context, parse_event_source(event)
+        )
+
+        self.assertEqual(self.mock_checkpoint.call_count, 3)
+        self.assertEqual(
+            [
+                c.args[2]("dd-pathway-ctx-base64")
+                for c in self.mock_checkpoint.call_args_list
+            ],
+            [None, None, "first"],
+        )
+
     def test_sqs_xray_header_record_still_checkpoints(self):
         event = {
             "Records": [
