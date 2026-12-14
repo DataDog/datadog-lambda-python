@@ -25,10 +25,7 @@ import agent_log
 import aws
 
 INPUT_EVENTS_DIR = Path(__file__).resolve().parent.parent / "input_events"
-EVENT_NAMES = sorted(p.stem for p in INPUT_EVENTS_DIR.glob("*.json"))
 LOGS_TIMEOUT_S = 120
-# Sent after the test invocations; see FunctionRun.
-DRAIN_EVENT = {"fake_agent_drain": True}
 
 
 def load_event(name: str):
@@ -52,22 +49,17 @@ class Settings:
 
 @pytest.fixture(scope="session")
 def settings() -> Settings:
-    missing = [
-        name
-        for name in ("INTEGRATION_STAGE", "INTEGRATION_RUNTIME_KEY")
-        if not os.environ.get(name)
-    ]
-    if missing:
+    try:
+        return Settings(
+            stage=os.environ["INTEGRATION_STAGE"],
+            runtime_key=os.environ["INTEGRATION_RUNTIME_KEY"],
+            region=os.environ.get("INTEGRATION_REGION") or "eu-west-1",
+        )
+    except KeyError as e:
         pytest.exit(
-            "Set %s; these tests are run by scripts/run_integration_tests.sh"
-            % ", ".join(missing),
+            "Set %s; these tests are run by scripts/run_integration_tests.sh" % e,
             returncode=2,
         )
-    return Settings(
-        stage=os.environ["INTEGRATION_STAGE"],
-        runtime_key=os.environ["INTEGRATION_RUNTIME_KEY"],
-        region=os.environ.get("INTEGRATION_REGION") or "eu-west-1",
-    )
 
 
 @dataclass
@@ -86,11 +78,7 @@ def run_function(
 ) -> FunctionRun:
     """Invoke a fake agent function once per event, then wait until its logs
     hold a REPORT line for every invocation and `ready(records, invocations)`
-    is true.
-
-    The fake agent prints HTTP requests before it answers them, but it reads
-    DogStatsD datagrams in a background thread, which Lambda may freeze before
-    it prints the last ones. A final drain invocation thaws it."""
+    is true."""
     function_name = settings.function_name(key)
     # CloudWatch timestamps come from Lambda's clock; allow for some skew.
     start_ms = int(time.time() * 1000) - 60_000
@@ -103,7 +91,6 @@ def run_function(
             inv.response,
         )
         invocations[name] = inv
-    aws.invoke(settings.region, function_name, DRAIN_EVENT)
 
     state = {}
 
@@ -118,15 +105,10 @@ def run_function(
         return reported and ready(records, invocations)
 
     if not aws.poll(check, LOGS_TIMEOUT_S):
-        lines, records = state.get("lines", []), state.get("records", [])
-        seen = sorted(
-            {"%s %s" % (r.kind, r.path or r.fields.get("event", "")) for r in records}
-        )
-        errors = [line.rstrip() for line in lines if "ERROR" in line]
+        seen = sorted({"%s %s" % (r.kind, r.path) for r in state.get("records", [])})
         pytest.fail(
-            "Timed out after %ss waiting for %s.\nFake agent records seen: %r\n"
-            "ERROR log lines (last 20):\n%s"
-            % (LOGS_TIMEOUT_S, function_name, seen, "\n".join(errors[-20:]))
+            "Timed out after %ss waiting for %s. Fake agent records seen: %r"
+            % (LOGS_TIMEOUT_S, function_name, seen)
         )
     return FunctionRun(
         function_name=function_name,
