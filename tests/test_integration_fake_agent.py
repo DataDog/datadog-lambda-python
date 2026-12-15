@@ -5,6 +5,7 @@ import http.client
 import importlib.util
 import io
 import json
+import socket
 import sys
 from pathlib import Path
 
@@ -87,3 +88,58 @@ def test_lifecycle_record():
     assert record.kind == "lifecycle"
     assert record.fields == {"event": "ready"}
     assert not record.is_trace_request
+
+
+def test_dogstatsd_recorded_before_next_http_request():
+    out = io.StringIO()
+    recorder = fake_agent.Recorder(out=out)
+    dogstatsd = fake_agent.DogStatsD(0, recorder)
+    server = fake_agent.serve_http(0, recorder, before_request=dogstatsd.drain)
+    try:
+        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        client.sendto(
+            b"hello.dog:1|d|#team:serverless,role:hello\ncount:21|c|@0.5|T1700000000",
+            dogstatsd.sock.getsockname(),
+        )
+        client.close()
+        # As the tracer does at the end of an invocation, after the metrics.
+        _request(server.server_address[1], "PUT", "/v0.5/traces", body=b"\x92\x90\x90")
+    finally:
+        server.shutdown()
+        server.server_close()
+        dogstatsd.sock.close()
+
+    # Recorded synchronously, before the trace request.
+    datagram, trace = agent_log.parse_records(out.getvalue().splitlines())
+    assert trace.is_trace_request
+    hello, count = agent_log.all_metrics([datagram])
+    assert (hello.name, hello.value, hello.type) == ("hello.dog", 1, "d")
+    assert hello.tags == ["team:serverless", "role:hello"]
+    assert (count.name, count.value, count.type, count.tags) == ("count", 21, "c", [])
+
+
+def _chunked_lines(body, chunk_size=1000):
+    out = io.StringIO()
+    recorder = fake_agent.Recorder(out=out, chunk_size=chunk_size)
+    recorder.record("http", {"path": "/profiling/v1/input"}, body)
+    return out.getvalue().splitlines()
+
+
+def test_large_body_is_split_and_reassembled():
+    body = bytes(range(256)) * 40
+    lines = _chunked_lines(body)
+    assert len(lines) > 1
+    (record,) = agent_log.parse_records(lines)
+    assert record.path == "/profiling/v1/input"
+    assert record.body == body
+
+
+def test_record_with_missing_chunks_is_skipped():
+    lines = _chunked_lines(b"x" * 5000)
+    assert agent_log.parse_records(lines[:-1]) == []
+
+
+def test_truncated_line_fails_clearly():
+    (line,) = _chunked_lines(b"x" * 100, chunk_size=1000)
+    with pytest.raises(agent_log.MalformedRecordError, match="truncated"):
+        agent_log.parse_records([line[:50]])

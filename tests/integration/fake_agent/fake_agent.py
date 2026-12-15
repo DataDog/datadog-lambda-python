@@ -4,11 +4,19 @@ The fake agent layer installs a launcher at /opt/extensions/datadog-agent, the
 path datadog_lambda and ddtrace check to decide whether the Datadog Extension
 is present. So the library under test takes the same code path it takes in
 production with the extension, but what it sends to the trace agent API
-(127.0.0.1:8126) stays inside the execution environment.
+(127.0.0.1:8126) and DogStatsD (UDP 127.0.0.1:8125) stays inside the
+execution environment.
 
-Every request is written to stdout, which Lambda sends to the function's
-CloudWatch log group. The tests read the records back with
+Every request and datagram is written to stdout, which Lambda sends to the
+function's CloudWatch log group. The tests read the records back with
 tests/integration/products/agent_log.py.
+
+DogStatsD datagrams are read only at points where the fake agent is known to
+be running: before it handles each HTTP request, and after each Extensions
+API event. The library sends custom metrics during the handler and the trace
+at the end of the invocation, so the trace request picks up that invocation's
+datagrams. A background reader could instead be frozen by Lambda between
+reading a datagram and printing it.
 
 Standard library only, and it must run on every supported Python (3.8+).
 """
@@ -16,14 +24,19 @@ Standard library only, and it must run on every supported Python (3.8+).
 import base64
 import json
 import os
+import socket
 import sys
 import threading
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 EXTENSION_NAME = "datadog-agent"
 MARKER = "FAKE_AGENT_RECORD"
+# base64 characters per log line; CloudWatch truncates log events over 256 KB
+CHUNK_SIZE = 100000
 TRACE_AGENT_PORT = 8126
+DOGSTATSD_PORT = 8125
 REDACTED_HEADERS = ("dd-api-key", "x-dd-api-key", "authorization")
 TRACE_PATHS = ("/v0.4/traces", "/v0.5/traces")
 
@@ -32,24 +45,40 @@ INFO = {"version": "0.0.0-fake-agent", "endpoints": list(TRACE_PATHS)}
 
 
 class Recorder(object):
-    """Writes one MARKER line per record to a stream."""
+    """Writes records to a stream as MARKER lines, splitting large bodies
+    across lines."""
 
-    def __init__(self, out=None):
+    def __init__(self, out=None, chunk_size=CHUNK_SIZE):
         self._out = out or sys.stdout
+        self._chunk_size = chunk_size
         self._lock = threading.Lock()
 
     def record(self, kind, fields, body=b""):
-        line = dict(fields, kind=kind, body_b64=base64.b64encode(body).decode())
+        body_b64 = base64.b64encode(body).decode()
+        size = self._chunk_size
+        chunks = [body_b64[i : i + size] for i in range(0, len(body_b64), size)]
+        chunks = chunks or [""]
+        record_id = uuid.uuid4().hex
         with self._lock:
-            self._out.write(MARKER + " " + json.dumps(line, sort_keys=True) + "\n")
+            for index, chunk in enumerate(chunks):
+                line = dict(
+                    fields,
+                    kind=kind,
+                    id=record_id,
+                    chunk=index,
+                    chunks=len(chunks),
+                    body_b64=chunk,
+                )
+                self._out.write(MARKER + " " + json.dumps(line, sort_keys=True) + "\n")
             self._out.flush()
 
 
-def _make_handler(recorder):
+def _make_handler(recorder, before_request):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def _handle(self):
+            before_request()
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else b""
             path = self.path.partition("?")[0]
@@ -85,11 +114,33 @@ def _make_handler(recorder):
     return Handler
 
 
-def serve_http(port, recorder, host="127.0.0.1"):
-    server = ThreadingHTTPServer((host, port), _make_handler(recorder))
+def serve_http(port, recorder, host="127.0.0.1", before_request=lambda: None):
+    server = ThreadingHTTPServer((host, port), _make_handler(recorder, before_request))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+class DogStatsD(object):
+    """Queues DogStatsD datagrams in the socket until drain() records them."""
+
+    def __init__(self, port, recorder, host="127.0.0.1"):
+        self._recorder = recorder
+        self._lock = threading.Lock()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        # Room for the datagrams sent between two drains.
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+        self.sock.bind((host, port))
+        self.sock.setblocking(False)
+
+    def drain(self):
+        with self._lock:
+            while True:
+                try:
+                    data = self.sock.recv(65535)
+                except (BlockingIOError, InterruptedError):
+                    return
+                self._recorder.record("dogstatsd", {}, data)
 
 
 def _extensions_api(path, data=None, headers=None):
@@ -102,8 +153,9 @@ def _extensions_api(path, data=None, headers=None):
 
 def main():
     recorder = Recorder()
-    # Listen before registering, so the server is up before the first invocation.
-    serve_http(TRACE_AGENT_PORT, recorder)
+    # Listen before registering, so everything is up before the first invocation.
+    dogstatsd = DogStatsD(DOGSTATSD_PORT, recorder)
+    serve_http(TRACE_AGENT_PORT, recorder, before_request=dogstatsd.drain)
     with _extensions_api(
         "register",
         data=json.dumps({"events": ["INVOKE", "SHUTDOWN"]}).encode(),
@@ -116,8 +168,11 @@ def main():
         with _extensions_api(
             "event/next", headers={"Lambda-Extension-Identifier": extension_id}
         ) as next_event:
-            if json.loads(next_event.read()).get("eventType") == "SHUTDOWN":
-                return
+            event_type = json.loads(next_event.read()).get("eventType")
+        # Datagrams from a previous invocation that sent no trace afterwards
+        dogstatsd.drain()
+        if event_type == "SHUTDOWN":
+            return
 
 
 if __name__ == "__main__":

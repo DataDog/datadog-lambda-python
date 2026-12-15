@@ -24,6 +24,7 @@ import agent_log
 import aws
 
 INPUT_EVENTS_DIR = Path(__file__).resolve().parent.parent / "input_events"
+EVENT_NAMES = sorted(p.stem for p in INPUT_EVENTS_DIR.glob("*.json"))
 LOGS_TIMEOUT_S = 120
 
 
