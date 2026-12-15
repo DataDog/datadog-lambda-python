@@ -22,13 +22,33 @@ import pytest
 import agent_log
 from conftest import load_event, load_event_sample, run_function
 
+
+def _without_trace_headers(event):
+    """Drop incoming Datadog trace headers so event samples do not pre-set
+    USER_KEEP or share a hardcoded trace ID."""
+    for key in ("headers", "multiValueHeaders"):
+        headers = event.get(key)
+        if headers is None:
+            continue
+        for name in [n for n in headers if n.lower().startswith("x-datadog-")]:
+            del headers[name]
+    return event
+
+
 # One event per request-parsing branch of asm_start_request (datadog_lambda/asm.py)
 HTTP_EVENTS = {
-    "api-gateway-rest": lambda: load_event("api-gateway-get"),
-    "api-gateway-http": lambda: load_event("http-api"),
-    "api-gateway-websocket": lambda: load_event_sample("api-gateway-websocket-connect"),
-    "alb": lambda: load_event_sample("application-load-balancer"),
-    "function-url": lambda: load_event_sample("lambda-url"),
+    "api-gateway-rest": lambda: _without_trace_headers(load_event("api-gateway-get")),
+    "api-gateway-http": lambda: _without_trace_headers(load_event("http-api")),
+    "api-gateway-websocket": lambda: _without_trace_headers(
+        load_event_sample("api-gateway-websocket-connect")
+    ),
+    "alb": lambda: _without_trace_headers(
+        load_event_sample("application-load-balancer")
+    ),
+    "alb-multivalue": lambda: _without_trace_headers(
+        load_event_sample("application-load-balancer-multivalue-headers")
+    ),
+    "function-url": lambda: _without_trace_headers(load_event_sample("lambda-url")),
 }
 HTTP_NAMES = sorted(HTTP_EVENTS)
 
@@ -48,7 +68,7 @@ def with_header(event, name, value):
         headers = event.get(key)
         if headers is None:
             continue
-        names = [n for n in headers if n.lower() == name] or [name]
+        names = [n for n in headers if n.lower() == name.lower()] or [name]
         for n in names:
             headers[n] = [value] if key == "multiValueHeaders" else value
     return event
@@ -220,10 +240,13 @@ def test_unmatched_request_allowed(custom_rules):
 # Blocking (custom rules)
 
 
-def _assert_blocked(run, label, rule_id):
+def _assert_blocked(run, label, rule_id, multi_value_headers=False):
     response = run.invocations[label].response
     assert response["statusCode"] == 403
-    assert response["headers"]["content-type"]
+    if multi_value_headers:
+        assert response["multiValueHeaders"]["content-type"]
+    else:
+        assert response["headers"]["content-type"]
     assert response["body"]
     _, span = _lambda_span(run, label)
     assert span["meta"].get("appsec.blocked") == "true"
@@ -233,7 +256,12 @@ def _assert_blocked(run, label, rule_id):
 @pytest.mark.parametrize("name", HTTP_NAMES)
 def test_request_blocked_before_handler(custom_rules, name):
     label = "block-request:" + name
-    _assert_blocked(custom_rules, label, "it-block-request")
+    _assert_blocked(
+        custom_rules,
+        label,
+        "it-block-request",
+        multi_value_headers=(name == "alb-multivalue"),
+    )
     assert not _handler_ran(custom_rules, label)
 
 
