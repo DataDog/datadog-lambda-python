@@ -16,7 +16,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List
+from typing import Any, Callable, Dict, List
 
 import pytest
 
@@ -24,12 +24,18 @@ import agent_log
 import aws
 
 INPUT_EVENTS_DIR = Path(__file__).resolve().parent.parent / "input_events"
+# The unit tests' event samples, for trigger types input_events/ lacks
+EVENT_SAMPLES_DIR = Path(__file__).resolve().parents[2] / "event_samples"
 EVENT_NAMES = sorted(p.stem for p in INPUT_EVENTS_DIR.glob("*.json"))
 LOGS_TIMEOUT_S = 120
 
 
 def load_event(name: str):
     return json.loads((INPUT_EVENTS_DIR / (name + ".json")).read_text())
+
+
+def load_event_sample(name: str):
+    return json.loads((EVENT_SAMPLES_DIR / (name + ".json")).read_text())
 
 
 @dataclass
@@ -65,7 +71,7 @@ def settings() -> Settings:
 @dataclass
 class FunctionRun:
     function_name: str
-    invocations: Dict[str, aws.Invocation]  # by event name
+    invocations: Dict[str, aws.Invocation]  # by event label
     log_lines: List[str]
     records: List[agent_log.Record]
 
@@ -73,22 +79,22 @@ class FunctionRun:
 def run_function(
     settings: Settings,
     key: str,
-    event_names: List[str],
+    events: Dict[str, Any],
     ready: Callable[[List[agent_log.Record], Dict[str, aws.Invocation]], bool],
 ) -> FunctionRun:
-    """Invoke a fake agent function once per event, then wait until its logs
-    hold a REPORT line for every invocation and `ready(records, invocations)`
-    is true."""
+    """Invoke a fake agent function once per event (by label), then wait until
+    its logs hold a REPORT line for every invocation and
+    `ready(records, invocations)` is true."""
     function_name = settings.function_name(key)
     invocations = {}
-    for name in event_names:
-        inv = aws.invoke(settings.region, function_name, load_event(name))
+    for label, event in events.items():
+        inv = aws.invoke(settings.region, function_name, event)
         assert inv.function_error is None, "%s with %s failed: %r" % (
             function_name,
-            name,
+            label,
             inv.response,
         )
-        invocations[name] = inv
+        invocations[label] = inv
 
     state = {"lines": [], "records": [], "reported": False}
 
