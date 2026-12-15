@@ -9,11 +9,6 @@ from datadog_lambda.wrapper import datadog_lambda_wrapper
 
 @datadog_lambda_wrapper
 def handle(event, context):
-    # Sent after the test invocations (products/conftest.py). Return before
-    # emitting metrics, so it doesn't add to what the tests count.
-    if event.get("fake_agent_drain"):
-        return {"statusCode": 200}
-
     # DogStatsD points carry no request ID, so tag them with it to let the
     # tests match each point to its invocation.
     request_tag = "request_id:" + context.aws_request_id

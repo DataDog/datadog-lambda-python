@@ -32,20 +32,49 @@ class Record:
         return self.kind == "http" and self.path in TRACE_PATHS
 
 
+class MalformedRecordError(ValueError):
+    pass
+
+
 def parse_records(lines: List[str]) -> List[Record]:
-    """Build records from log lines, ignoring unrelated lines."""
-    records = []
+    """Build records from log lines, in the order they were written.
+
+    Ignores unrelated lines, and records whose chunks have not all reached
+    CloudWatch yet. Raises MalformedRecordError for a line that is not a valid
+    record, for example one CloudWatch truncated."""
+    chunks: Dict[str, Dict[int, Dict]] = {}
+    order: List[str] = []
     for line in lines:
         index = line.find(MARKER)
         if index < 0:
             continue
-        fields = json.loads(line[index + len(MARKER) :])
-        records.append(
-            Record(
-                kind=fields.pop("kind"),
-                body=base64.b64decode(fields.pop("body_b64")),
-                fields=fields,
+        try:
+            fields = json.loads(line[index + len(MARKER) :])
+            record_id, chunk = fields["id"], fields["chunk"]
+        except (ValueError, KeyError) as e:
+            raise MalformedRecordError(
+                "fake agent record is not valid (%s; truncated by CloudWatch?): "
+                "%.200s... (%d characters)" % (e, line, len(line))
             )
+        if record_id not in chunks:
+            chunks[record_id] = {}
+            order.append(record_id)
+        chunks[record_id][chunk] = fields
+
+    records = []
+    for record_id in order:
+        parts = chunks[record_id]
+        first = parts[min(parts)]
+        if len(parts) != first["chunks"]:
+            continue
+        body_b64 = "".join(parts[i]["body_b64"] for i in range(first["chunks"]))
+        fields = {
+            k: v
+            for k, v in first.items()
+            if k not in ("kind", "id", "chunk", "chunks", "body_b64")
+        }
+        records.append(
+            Record(kind=first["kind"], body=base64.b64decode(body_b64), fields=fields)
         )
     return records
 
