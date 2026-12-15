@@ -27,6 +27,12 @@ provider:
 plugins:
   - serverless-python-requirements
 
+package:
+  patterns:
+    # Packaged as the fake agent layer, and run on the CI runner, respectively
+    - "!fake_agent/**"
+    - "!products/**"
+
 custom:
   pythonRequirements:
     pythonBin: python3
@@ -35,11 +41,22 @@ custom:
     layer:
       compatibleRuntimes:
         - ${env:SERVERLESS_RUNTIME}
+  # Layers for the functions checked by the product tests (products/)
+  fakeAgentLayers:
+    - { Ref: PythonLambdaLayer }
+    - { Ref: PythonRequirementsLambdaLayer }
+    - { Ref: FakeAgentLambdaLayer }
 
 layers:
   python:
     package:
       artifact: ../../.layers/datadog_lambda_py-${env:ARCH}-${env:PYTHON_VERSION}.zip
+  # Stands in for the Datadog Extension at /opt/extensions/datadog-agent and
+  # records what the library sends to it (see fake_agent/fake_agent.py)
+  fakeAgent:
+    path: fake_agent
+    compatibleRuntimes:
+      - ${env:SERVERLESS_RUNTIME}
 
 functions:
   # async-metrics (flushed to logs)
@@ -55,3 +72,14 @@ functions:
     name: integration-tests-python-${sls:stage}-sync-metrics_${env:RUNTIME}
     handler: handle.handle
     runtime: ${env:SERVERLESS_RUNTIME}
+
+  # Checked by the product tests (products/), not by log snapshots.
+  # extension-baseline: the extension code path with no product enabled
+  extension-baseline_python:
+    name: integration-tests-python-${sls:stage}-extension-baseline_${env:RUNTIME}
+    handler: handle.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      # Nothing leaves the execution environment, so never use the real key.
+      DD_API_KEY: fake-agent-api-key

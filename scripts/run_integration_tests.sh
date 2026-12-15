@@ -18,10 +18,13 @@ script_path=${BASH_SOURCE[0]}
 scripts_dir=$(dirname $script_path)
 repo_dir=$(dirname $scripts_dir)
 integration_tests_dir="$repo_dir/tests/integration"
+# Absolute: the script changes directory before the product tests run
+repo_dir_abs=$(cd "$repo_dir" && pwd)
 
 script_utc_start_time=$(date -u +"%Y%m%dT%H%M%S")
 
 mismatch_found=false
+product_tests_failed=false
 
 # Format of each python<minor> array:
 # [0]: serverless runtime name
@@ -103,6 +106,30 @@ function remove_stack() {
         PYTHON_VERSION=${!python_version} RUNTIME=$parameters_set SERVERLESS_RUNTIME=${!serverless_runtime} SLS_ARCH=${SERVERLESS_FRAMEWORK_ARCH} \
         serverless remove --stage ${!run_id}
     done
+}
+
+# The product tests (tests/integration/products) invoke the functions that run
+# with the fake agent layer and check what the library sent to it. They run on
+# this machine, from a virtualenv kept between local runs. Set it up before
+# deploying, so a failed install stops the run before it creates any stack.
+product_tests_venv="${PRODUCT_TESTS_VENV:-$repo_dir_abs/.venv-integration-products}"
+if [ ! -x "$product_tests_venv/bin/pytest" ]; then
+    python3 -m venv "$product_tests_venv"
+fi
+if ! cmp -s ./products/requirements.txt "$product_tests_venv/.requirements.txt"; then
+    "$product_tests_venv/bin/pip" install --quiet -r ./products/requirements.txt
+    cp ./products/requirements.txt "$product_tests_venv/.requirements.txt"
+fi
+
+function run_product_tests() {
+    local failed=0 parameters_set run_id
+    for parameters_set in "${PARAMETERS_SETS[@]}"; do
+        run_id=$parameters_set[2]
+        echo "Running product tests for runtime $parameters_set"
+        INTEGRATION_STAGE=${!run_id} INTEGRATION_RUNTIME_KEY=$parameters_set \
+            "$product_tests_venv/bin/pytest" ./products || failed=1
+    done
+    return $failed
 }
 
 trap remove_stack EXIT
@@ -289,10 +316,22 @@ for handler_name in "${LAMBDA_HANDLERS[@]}"; do
 done
 set -e
 
+set +e
+run_product_tests || product_tests_failed=true
+set -e
+
+if [ "$product_tests_failed" = true ]; then
+    echo "FAILURE: Product tests failed; see the pytest output above."
+fi
+
 if [ "$mismatch_found" = true ]; then
     echo "FAILURE: A mismatch between new data and a snapshot was found and printed above."
     echo "If the change is expected, generate new snapshots by running 'UPDATE_SNAPSHOTS=true DD_API_KEY=XXXX ./scripts/run_integration_tests.sh'"
     echo "Make sure https://httpstat.us/400/ is UP for 'http_error' test case"
+    exit 1
+fi
+
+if [ "$product_tests_failed" = true ]; then
     exit 1
 fi
 
@@ -301,4 +340,4 @@ if [ -n "$UPDATE_SNAPSHOTS" ]; then
     exit 0
 fi
 
-echo "SUCCESS: No difference found between snapshots and new return values or logs"
+echo "SUCCESS: No difference found between snapshots and new return values or logs, and product tests passed"
