@@ -12,8 +12,12 @@ import boto3
 from botocore.config import Config
 
 # Lambda and CloudWatch Logs limits are shared by every pipeline using the
-# account, so back off and retry throttled calls.
-_BOTO_CONFIG = Config(retries={"mode": "standard", "max_attempts": 10})
+# account, so back off and retry throttled calls. Invocations can run for up
+# to 90 seconds (the profiling function's timeout), and a read timeout would be
+# retried as a second invocation, so wait longer than that.
+_BOTO_CONFIG = Config(
+    retries={"mode": "standard", "max_attempts": 10}, read_timeout=120
+)
 
 
 @functools.lru_cache(maxsize=None)

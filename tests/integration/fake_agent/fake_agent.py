@@ -77,10 +77,25 @@ def _make_handler(recorder, before_request):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
+        def _read_body(self):
+            if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
+                # ddtrace 3.x uploads profiles with chunked encoding.
+                chunks = []
+                while True:
+                    size = int(self.rfile.readline().split(b";")[0].strip(), 16)
+                    if not size:
+                        # Optional trailer lines, then an empty line
+                        while self.rfile.readline().strip():
+                            pass
+                        return b"".join(chunks)
+                    chunks.append(self.rfile.read(size))
+                    self.rfile.readline()  # CRLF after the chunk data
+            length = int(self.headers.get("Content-Length") or 0)
+            return self.rfile.read(length) if length else b""
+
         def _handle(self):
             before_request()
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(length) if length else b""
+            body = self._read_body()
             path = self.path.partition("?")[0]
             headers = {
                 k.lower(): v

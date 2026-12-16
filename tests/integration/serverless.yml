@@ -83,3 +83,18 @@ functions:
     environment:
       # Nothing leaves the execution environment, so never use the real key.
       DD_API_KEY: fake-agent-api-key
+
+  # profiling: the profiler started by the library, uploading through the
+  # extension
+  profiling_python:
+    name: integration-tests-python-${sls:stage}-profiling_${env:RUNTIME}
+    handler: profiling.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    # The profiler uploads after 60 seconds of execution, so the test
+    # invocation runs for 70.
+    timeout: 90
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_PROFILING_ENABLED: true
+      DD_ENV: integration-tests
