@@ -217,8 +217,9 @@ def test_scanner_detected(detection, name):
 )
 def test_api_security_schemas(detection, name):
     _, span = _lambda_span(detection, name + ":clean")
+    timeouts = span["metrics"].get("_dd.appsec.waf.timeouts")
     for schema in ("req.headers", "res.headers", "res.body"):
-        assert span["meta"].get("_dd.appsec.s." + schema), schema
+        assert span["meta"].get("_dd.appsec.s." + schema), (schema, timeouts)
 
 
 def test_non_http_event_not_inspected(detection):
