@@ -133,7 +133,7 @@ def asm_start_request(
     if parsed_query:
         try:
             encoded_query = urllib.parse.urlencode(parsed_query, doseq=True)
-            raw_uri += "?" + encoded_query  # type: ignore
+            raw_uri = (raw_uri or "") + "?" + encoded_query
         except Exception:
             pass
 
