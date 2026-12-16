@@ -6,7 +6,7 @@ them, inspects HTTP requests from every trigger type the library supports, and
 reports attacks on the aws.lambda span. API Security extracts request and
 response schemas, the only use of the response body the library passes.
 
-The appsec-custom-rules function uses appsec_custom_rules.json: one rule per
+The appsec-rules function uses appsec_custom_rules.json: one rule per
 input the library passes to the WAF, each matching a marker value the tests
 send, so a test fails if the library stops passing that input. Its blocking
 rules check the three places the library blocks: before the handler, from
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+from urllib.parse import urlencode
 
 import pytest
 
@@ -50,6 +51,22 @@ HTTP_EVENTS = {
     ),
     "function-url": lambda: _without_trace_headers(load_event_sample("lambda-url")),
 }
+# The query string fields AWS sends for each trigger type. The tests only set
+# these, so they fail if the library reads a field the trigger doesn't send.
+QUERY_FIELDS = {
+    "api-gateway-rest": (
+        "queryStringParameters",
+        "multiValueQueryStringParameters",
+    ),
+    "api-gateway-http": ("queryStringParameters", "rawQueryString"),
+    "api-gateway-websocket": (
+        "queryStringParameters",
+        "multiValueQueryStringParameters",
+    ),
+    "alb": ("queryStringParameters",),
+    "alb-multivalue": ("multiValueQueryStringParameters",),
+    "function-url": ("queryStringParameters", "rawQueryString"),
+}
 HTTP_NAMES = sorted(HTTP_EVENTS)
 
 # Matches rule ua0-600-12x (Arachni security scanner) in the default rules
@@ -74,12 +91,17 @@ def with_header(event, name, value):
     return event
 
 
-def with_query(event, name, value):
-    """A copy of the event with a query parameter, in both the single- and
-    multi-value forms (each trigger type reads one of them)."""
+def with_query(event, trigger, name, value):
+    """A copy of the event with a query parameter, in only the fields AWS
+    sends for the trigger type."""
     event = copy.deepcopy(event)
-    event["queryStringParameters"] = {name: value}
-    event["multiValueQueryStringParameters"] = {name: [value]}
+    for field in QUERY_FIELDS[trigger]:
+        if field == "rawQueryString":
+            event[field] = urlencode({name: value})
+        elif field == "multiValueQueryStringParameters":
+            event[field] = {name: [value]}
+        else:
+            event[field] = {name: value}
     return event
 
 
@@ -136,7 +158,7 @@ def custom_rules(settings):
         events["block-request:" + name] = with_header(
             event, "user-agent", "it-block-request"
         )
-        events["query:" + name] = with_query(event, "probe", "it-query-marker")
+        events["query:" + name] = with_query(event, name, "probe", "it-query-marker")
 
     rest = HTTP_EVENTS["api-gateway-rest"]()
     events["allowed"] = rest
@@ -149,7 +171,7 @@ def custom_rules(settings):
         rest, "x-integration-echo", "it-block-response"
     )
     events["block-user"] = with_header(rest, "x-integration-user", "it-blocked-user")
-    return run_function(settings, "appsec-custom-rules", events, _all_traced)
+    return run_function(settings, "appsec-rules", events, _all_traced)
 
 
 # Default rules
@@ -210,12 +232,31 @@ def test_non_http_event_not_inspected(detection):
 
 @pytest.mark.parametrize("name", HTTP_NAMES)
 def test_query_string_inspected(custom_rules, name):
-    rule_ids = _rule_ids(custom_rules, "query:" + name)
-    assert "it-query" in rule_ids  # parsed query
-    # asm.py builds a WebSocket request's raw URI from the event's "path",
-    # which connect events don't have, so the WAF gets no raw URI for them.
-    if name != "api-gateway-websocket":
-        assert "it-uri-raw" in rule_ids  # query appended to the raw URI
+    assert "it-query" in _rule_ids(custom_rules, "query:" + name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        (
+            pytest.param(
+                n,
+                marks=pytest.mark.xfail(
+                    strict=True,
+                    reason="Library bug: asm.py builds a WebSocket request's raw URI "
+                    "from the event's path, which connect events don't have, so "
+                    "the WAF never gets a raw URI for WebSocket requests.",
+                ),
+            )
+            if n == "api-gateway-websocket"
+            else n
+        )
+        for n in HTTP_NAMES
+    ],
+)
+def test_raw_uri_inspected(custom_rules, name):
+    # The library appends the parsed query to the raw URI it passes to the WAF.
+    assert "it-uri-raw" in _rule_ids(custom_rules, "query:" + name)
 
 
 def test_body_inspected(custom_rules):

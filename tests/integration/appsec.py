@@ -3,9 +3,11 @@
 
 import json
 
-from ddtrace.appsec.track_user_sdk import track_user
-
+# datadog_lambda must be imported before ddtrace: datadog_lambda.config sets
+# env vars that ddtrace reads when it loads, as in customers' functions.
 from datadog_lambda.wrapper import datadog_lambda_wrapper
+
+from ddtrace.appsec.track_user_sdk import track_user
 
 
 @datadog_lambda_wrapper
