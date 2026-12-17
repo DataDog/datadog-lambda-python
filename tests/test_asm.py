@@ -427,3 +427,28 @@ def test_get_asm_blocked_response_not_blocked(
     event_source = _EventSource(event_type=EventTypes.API_GATEWAY)
     response = get_asm_blocked_response(event_source)
     assert response is None
+
+
+@patch("datadog_lambda.asm.core")
+def test_asm_start_request_websocket_connect_with_query_string(mock_core):
+    """WebSocket connect events have no path; raw_uri should still include the encoded query string."""
+    mock_span = MagicMock()
+    ctx = get_mock_context()
+
+    with open(event_samples + "api-gateway-websocket-connect.json", "r") as f:
+        event = json.load(f)
+
+    event["multiValueQueryStringParameters"] = {"token": ["abc123"], "foo": ["bar"]}
+
+    event_source = parse_event_source(event)
+    trigger_tags = extract_trigger_tags(event, ctx)
+
+    asm_start_request(mock_span, event, event_source, trigger_tags)
+
+    mock_core.dispatch.assert_called_once()
+    dispatch_args = mock_core.dispatch.call_args[0][1]
+    raw_uri = dispatch_args[5]
+    parsed_query = dispatch_args[8]
+
+    assert raw_uri == "?token=abc123&foo=bar"
+    assert parsed_query == {"token": ["abc123"], "foo": ["bar"]}

@@ -236,25 +236,7 @@ def test_query_string_inspected(custom_rules, name):
     assert "it-query" in _rule_ids(custom_rules, "query:" + name)
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        (
-            pytest.param(
-                n,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="Library bug: asm.py builds a WebSocket request's raw URI "
-                    "from the event's path, which connect events don't have, so "
-                    "the WAF never gets a raw URI for WebSocket requests.",
-                ),
-            )
-            if n == "api-gateway-websocket"
-            else n
-        )
-        for n in HTTP_NAMES
-    ],
-)
+@pytest.mark.parametrize("name", HTTP_NAMES)
 def test_raw_uri_inspected(custom_rules, name):
     # The library appends the parsed query to the raw URI it passes to the WAF.
     assert "it-uri-raw" in _rule_ids(custom_rules, "query:" + name)
