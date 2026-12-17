@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import agent_log
 import debugger_events
 
@@ -41,3 +43,18 @@ def test_snapshot_events():
     assert capture == CAPTURE
     assert debugger_events.captured_value(capture["arguments"], "denominator") == "0"
     assert debugger_events.captured_value(capture["locals"], "label") == "'x'"
+
+
+def test_empty_and_dict_uploads_ignored():
+    empty = agent_log.Record(
+        kind="http", fields={"path": "/debugger/v1/diagnostics"}, body=b""
+    )
+    diag = _upload("/debugger/v1/diagnostics", {"debugger": {"diagnostics": {}}})
+    assert debugger_events.all_snapshot_events([empty, diag]) == []
+
+
+def test_cut_off_upload_fails_clearly():
+    record = _upload("/debugger/v2/input", [SNAPSHOT_EVENT])
+    record.fields["truncated"] = True
+    with pytest.raises(ValueError, match="cut off"):
+        debugger_events.all_snapshot_events([record])

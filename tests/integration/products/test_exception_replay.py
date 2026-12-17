@@ -85,7 +85,11 @@ def test_invocation_failed(run):
 
 def test_snapshots_uploaded_to_debugger_endpoint(run):
     # The endpoint the extension's /info advertises
-    paths = {r.path for r in debugger_events.debugger_requests(run.records)}
+    paths = {
+        r.path
+        for r in debugger_events.debugger_requests(run.records)
+        if debugger_events.snapshot_events(r)
+    }
     assert paths == {"/debugger/v2/input"}
 
 
@@ -125,10 +129,8 @@ def test_span_tagged_with_snapshots(run):
     meta = _lambda_span(run, "raises")["meta"]
     assert meta.get(DEBUG_INFO_TAG) == "true"
     assert meta.get("error.type", "").endswith("ZeroDivisionError")
-    exception_id = _snapshot(run, "compute_ratio")["debugger"]["snapshot"][
-        "exceptionId"
-    ]
-    assert meta.get("_dd.debug.error.exception_capture_id") == exception_id
+    exception_id = meta.get("_dd.debug.error.exception_capture_id")
+    assert exception_id
     # Each captured frame N is tagged with its snapshot's ID.
     snapshot_ids = {
         v
@@ -136,7 +138,9 @@ def test_span_tagged_with_snapshots(run):
         if k.startswith("_dd.debug.error.") and k.endswith(".snapshot_id")
     }
     for function in USER_FRAMES:
-        assert _snapshot(run, function)["debugger"]["snapshot"]["id"] in snapshot_ids
+        snapshot = _snapshot(run, function)["debugger"]["snapshot"]
+        assert snapshot["exceptionId"] == exception_id
+        assert snapshot["id"] in snapshot_ids
 
 
 def test_successful_invocation_not_captured(run):

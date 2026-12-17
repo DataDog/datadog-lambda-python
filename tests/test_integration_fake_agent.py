@@ -124,9 +124,10 @@ def test_info_lists_extension_endpoints(agent):
     status, payload = _request(port, "GET", "/info")
     assert status == 200
     endpoints = set(payload["endpoints"])
-    assert {"/v0.4/traces", "/v0.5/traces"} <= endpoints
+    assert {"/v0.4/traces", "/v0.5/traces", "/debugger/v2/input"} <= endpoints
     # LLM Observability only uses the agent if it lists the EVP proxy.
     assert "/evp_proxy/v2/" in endpoints
+    assert payload["client_drop_p0s"] is False
 
 
 def test_lifecycle_record():

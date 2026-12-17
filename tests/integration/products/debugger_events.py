@@ -23,13 +23,37 @@ def debugger_requests(records: List[agent_log.Record]) -> List[agent_log.Record]
     return [r for r in records if r.kind == "http" and r.path in DEBUGGER_PATHS]
 
 
+def snapshot_events(record: agent_log.Record) -> List[Dict]:
+    """Snapshot log events in one debugger upload."""
+    if record.fields.get("truncated"):
+        raise ValueError(
+            "debugger upload was cut off after %d bytes (client closed the "
+            "connection)" % len(record.body)
+        )
+    if not record.body:
+        return []
+    payload = json.loads(record.body)
+    if isinstance(payload, dict):
+        events = [payload]
+    elif isinstance(payload, list):
+        events = payload
+    else:
+        raise ValueError(
+            "unexpected debugger payload type: %s" % type(payload).__name__
+        )
+    return [
+        event
+        for event in events
+        if isinstance(event, dict) and "snapshot" in event.get("debugger", {})
+    ]
+
+
 def all_snapshot_events(records: List[agent_log.Record]) -> List[Dict]:
     """Log events that hold a snapshot, in upload order."""
     return [
         event
         for request in debugger_requests(records)
-        for event in json.loads(request.body)
-        if "snapshot" in event.get("debugger", {})
+        for event in snapshot_events(request)
     ]
 
 
