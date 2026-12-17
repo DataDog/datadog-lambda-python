@@ -9,6 +9,7 @@ import json
 import pytest
 
 import agent_log
+import aws
 from conftest import EVENT_NAMES, load_event, run_function
 
 FUNCTION_KEY = "extension-baseline"
@@ -71,8 +72,13 @@ def test_every_input_event_has_an_expectation():
     assert sorted(EXPECTED) == EVENT_NAMES
 
 
-def test_fake_agent_started(run):
-    events = [r.fields.get("event") for r in run.records if r.kind == "lifecycle"]
+def test_fake_agent_started(settings, run):
+    # The fake agent records "ready" once per sandbox, at startup. A rerun can
+    # reach a warm sandbox that started before this run's logs (run.records),
+    # so read the whole log group.
+    lines = aws.read_log_lines(settings.region, run.function_name)
+    records = agent_log.parse_records(lines)
+    events = [r.fields.get("event") for r in records if r.kind == "lifecycle"]
     assert "ready" in events
 
 
