@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List
@@ -28,6 +29,7 @@ INPUT_EVENTS_DIR = Path(__file__).resolve().parent.parent / "input_events"
 EVENT_SAMPLES_DIR = Path(__file__).resolve().parents[2] / "event_samples"
 EVENT_NAMES = sorted(p.stem for p in INPUT_EVENTS_DIR.glob("*.json"))
 LOGS_TIMEOUT_S = 120
+LOG_CLOCK_SKEW_S = 10
 
 
 def load_event(name: str):
@@ -86,6 +88,8 @@ def run_function(
     its logs hold a REPORT line for every invocation and
     `ready(records, invocations)` is true."""
     function_name = settings.function_name(key)
+    # Only read logs from this run, with a margin for clock skew.
+    start_ms = int((time.time() - LOG_CLOCK_SKEW_S) * 1000)
     invocations = {}
     for label, event in events.items():
         inv = aws.invoke(settings.region, function_name, event)
@@ -99,7 +103,7 @@ def run_function(
     state = {"lines": [], "records": [], "reported": False}
 
     def check():
-        lines = aws.read_log_lines(settings.region, function_name)
+        lines = aws.read_log_lines(settings.region, function_name, start_ms)
         records = agent_log.parse_records(lines)
         reported = all(
             any("REPORT RequestId: " + inv.request_id in line for line in lines)

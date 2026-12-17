@@ -74,6 +74,51 @@ def test_trace_request_is_recorded(agent):
     assert record.body == b"\x92\x90\x90"
 
 
+def test_chunked_request_is_recorded(agent):
+    port, out = agent
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request(
+            "POST",
+            "/profiling/v1/input",
+            body=iter([b"first ", b"second"]),
+            encode_chunked=True,
+        )
+        assert connection.getresponse().read() == b"{}"
+        # The connection stays usable: the whole chunked body was read.
+        connection.request("GET", "/info")
+        assert connection.getresponse().status == 200
+    finally:
+        connection.close()
+
+    profile, info = agent_log.parse_records(out.getvalue().splitlines())
+    assert profile.path == "/profiling/v1/input"
+    assert profile.body == b"first second"
+    assert info.path == "/info"
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [b"8\r\nabc", b"", b"not-a-size"],
+    ids=["short-chunk", "no-size-line", "bad-size-line"],
+)
+def test_cut_off_chunked_request_is_recorded(agent, rest):
+    port, out = agent
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        sock.sendall(
+            b"POST /profiling/v1/input HTTP/1.1\r\nHost: x\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n5\r\nfirst\r\n" + rest
+        )
+        sock.shutdown(socket.SHUT_WR)
+        # The server closes the connection once it has recorded the request.
+        while sock.recv(1024):
+            pass
+
+    (record,) = agent_log.parse_records(out.getvalue().splitlines())
+    assert record.fields["truncated"] is True
+    assert record.body.startswith(b"first")
+
+
 def test_info_lists_trace_endpoints(agent):
     port, _ = agent
     status, payload = _request(port, "GET", "/info")
