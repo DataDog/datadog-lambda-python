@@ -166,3 +166,14 @@ def all_metrics(records: List[Record]) -> List[Metric]:
         if record.kind == "dogstatsd":
             metrics.extend(decode_dogstatsd(record))
     return metrics
+
+
+def decode_meta_struct(span: Dict, key: str):
+    """A span's meta_struct entry (v0.4 traces only), decoded from msgpack,
+    or None if the span has none."""
+    raw = (span.get("meta_struct") or {}).get(key)
+    if raw is None:
+        return None
+    import msgpack
+
+    return msgpack.unpackb(raw, raw=False, strict_map_key=False)

@@ -39,3 +39,19 @@ def test_decode_v05_traces():
     span = [1, 2, 3, 1, 2, 0, 3, 4, 0, {4: 5}, {6: 1}, 7]
     record = _trace_record("/v0.5/traces", msgpack.packb([strings, [[span]]]))
     assert agent_log.all_traces([record]) == [[SPAN]]
+
+
+def test_decode_meta_struct():
+    # The tracer packs each meta_struct value as msgpack bytes inside the
+    # msgpack trace payload.
+    appsec = {"triggers": [{"rule": {"id": "rule-1"}, "rule_matches": []}]}
+    span = dict(SPAN, meta_struct={"appsec": msgpack.packb(appsec)})
+    record = _trace_record("/v0.4/traces", msgpack.packb([[span]]))
+    [[decoded]] = agent_log.all_traces([record])
+    assert agent_log.decode_meta_struct(decoded, "appsec") == appsec
+
+
+def test_decode_meta_struct_missing():
+    assert agent_log.decode_meta_struct(SPAN, "appsec") is None
+    other = dict(SPAN, meta_struct={"_llmobs": msgpack.packb({})})
+    assert agent_log.decode_meta_struct(other, "appsec") is None
