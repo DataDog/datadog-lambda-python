@@ -119,11 +119,14 @@ def test_cut_off_chunked_request_is_recorded(agent, rest):
     assert record.body.startswith(b"first")
 
 
-def test_info_lists_trace_endpoints(agent):
+def test_info_lists_extension_endpoints(agent):
     port, _ = agent
     status, payload = _request(port, "GET", "/info")
     assert status == 200
-    assert set(payload["endpoints"]) == {"/v0.4/traces", "/v0.5/traces"}
+    endpoints = set(payload["endpoints"])
+    assert {"/v0.4/traces", "/v0.5/traces"} <= endpoints
+    # LLM Observability only uses the agent if it lists the EVP proxy.
+    assert "/evp_proxy/v2/" in endpoints
 
 
 def test_lifecycle_record():
