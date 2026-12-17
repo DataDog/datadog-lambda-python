@@ -125,3 +125,14 @@ functions:
       DD_APPSEC_ENABLED: true
       DD_APPSEC_RULES: /var/task/appsec_custom_rules.json
       DD_APPSEC_WAF_TIMEOUT: 1000
+
+  # exception-replay: Exception Replay, enabled and uploaded by the library,
+  # sending through the extension
+  exception-replay_python:
+    name: integration-tests-python-${sls:stage}-exception-replay_${env:RUNTIME}
+    handler: exception_replay.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_EXCEPTION_REPLAY_ENABLED: true

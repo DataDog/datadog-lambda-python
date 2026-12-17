@@ -41,7 +41,29 @@ REDACTED_HEADERS = ("dd-api-key", "x-dd-api-key", "authorization")
 TRACE_PATHS = ("/v0.4/traces", "/v0.5/traces")
 
 # Returned by GET /info, which ddtrace uses to discover what the agent supports.
-INFO = {"version": "0.0.0-fake-agent", "endpoints": list(TRACE_PATHS)}
+# The endpoints the Datadog Extension advertises (bottlecap's trace_agent.rs),
+# so the library picks the same transports as in production: LLM Observability,
+# for example, sends through the EVP proxy only if /info lists it.
+INFO = {
+    "version": "0.0.0-fake-agent",
+    "endpoints": list(TRACE_PATHS)
+    + [
+        "/v0.6/stats",
+        "/v0.1/pipeline_stats",
+        "/profiling/v1/input",
+        "/info",
+        "/evp_proxy/v2/api/intake/llm-obs/v1/eval-metric",
+        "/evp_proxy/v2/api/intake/llm-obs/v2/eval-metric",
+        "/evp_proxy/v2/api/v2/llmobs",
+        "/evp_proxy/v2/",
+        "/evp_proxy/v2/api/v2/flagevaluation",
+        "/evp_proxy/v2/api/v2/exposures",
+        "/debugger/v1/input",
+        "/debugger/v2/input",
+        "/debugger/v1/diagnostics",
+    ],
+    "client_drop_p0s": False,
+}
 
 
 class Recorder(object):
