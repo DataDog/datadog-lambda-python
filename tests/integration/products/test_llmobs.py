@@ -98,13 +98,36 @@ def _lambda_trace(run, label):
 @pytest.fixture(scope="module")
 def run(settings):
     def ready(records, invocations):
+        traced_request_ids = {
+            span["meta"].get("request_id")
+            for trace in agent_log.all_traces(records)
+            for span in trace
+            if span["name"] == "aws.lambda"
+        }
+        if not all(
+            inv.request_id in traced_request_ids for inv in invocations.values()
+        ):
+            return False
+
         spans = llmobs_events.all_spans(records)
-        workflow_prompts = {_input_value(s) for s in spans if s.kind == "workflow"}
-        bedrock = any(_prompt("bedrock") in str(s.meta.get("input")) for s in spans)
-        return (
-            workflow_prompts >= {_prompt(label) for label in WORKFLOW_LABELS}
-            and bedrock
-            and len(llmobs_events.all_evaluations(records)) >= len(WORKFLOW_LABELS)
+        workflows = {_input_value(s): s for s in spans if s.kind == "workflow"}
+        if not all(_prompt(label) in workflows for label in WORKFLOW_LABELS):
+            return False
+        child_parents = {s.parent_id for s in spans if s.kind == "llm"}
+        eval_spans = {
+            e["join_on"]["span"]["span_id"]
+            for e in llmobs_events.all_evaluations(records)
+        }
+        bedrock = any(
+            s.kind == "llm"
+            and [m.get("content") for m in s.meta.get("input", {}).get("messages", [])]
+            == [_prompt("bedrock")]
+            for s in spans
+        )
+        return bedrock and all(
+            workflows[_prompt(label)].span_id in child_parents
+            and workflows[_prompt(label)].span_id in eval_spans
+            for label in WORKFLOW_LABELS
         )
 
     return run_function(

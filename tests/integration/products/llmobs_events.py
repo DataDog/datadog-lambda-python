@@ -39,6 +39,11 @@ class Span:
 
 
 def _json_body(record: agent_log.Record):
+    if record.fields.get("truncated"):
+        raise ValueError(
+            "request to %s was cut off after %d bytes (client closed the "
+            "connection)" % (record.path, len(record.body))
+        )
     body = record.body
     if record.fields.get("headers", {}).get("content-encoding") == "gzip":
         body = gzip.decompress(body)
@@ -48,7 +53,7 @@ def _json_body(record: agent_log.Record):
 def _tags(tags) -> Dict[str, str]:
     if isinstance(tags, dict):
         return {k: str(v) for k, v in tags.items()}
-    return dict(tag.split(":", 1) for tag in tags)
+    return {k: v for tag in tags for k, _, v in [tag.partition(":")]}
 
 
 def _span(event: Dict, span_id: str) -> Span:
