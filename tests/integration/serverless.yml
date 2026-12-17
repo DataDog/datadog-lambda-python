@@ -83,3 +83,30 @@ functions:
     environment:
       # Nothing leaves the execution environment, so never use the real key.
       DD_API_KEY: fake-agent-api-key
+
+  # appsec: App and API Protection with the default rules shipped in the layer
+  appsec_python:
+    name: integration-tests-python-${sls:stage}-appsec_${env:RUNTIME}
+    handler: appsec.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_APPSEC_ENABLED: true
+      # Extract API Security schemas on every request, not once per endpoint
+      # every 30 seconds.
+      DD_API_SECURITY_SAMPLE_DELAY: 0
+      DD_APPSEC_WAF_TIMEOUT: 1000
+
+  # appsec-rules: one rule per WAF input, and blocking rules for the
+  # request, the response, and from the handler (appsec_custom_rules.json)
+  appsec-rules_python:
+    name: integration-tests-python-${sls:stage}-appsec-rules_${env:RUNTIME}
+    handler: appsec.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_APPSEC_ENABLED: true
+      DD_APPSEC_RULES: /var/task/appsec_custom_rules.json
+      DD_APPSEC_WAF_TIMEOUT: 1000

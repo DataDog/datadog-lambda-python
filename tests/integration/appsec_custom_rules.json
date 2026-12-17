@@ -1,0 +1,14 @@
+{
+  "version": "2.2",
+  "metadata": {"rules_version": "integration-tests"},
+  "rules": [
+    {"id": "it-block-request", "name": "Block on a request header", "tags": {"type": "integration_tests", "category": "security_response"}, "conditions": [{"operator": "match_regex", "parameters": {"inputs": [{"address": "server.request.headers.no_cookies", "key_path": ["user-agent"]}], "regex": "^it-block-request$"}}], "transformers": [], "on_match": ["block"]},
+    {"id": "it-block-response", "name": "Block on a response header", "tags": {"type": "integration_tests", "category": "security_response"}, "conditions": [{"operator": "match_regex", "parameters": {"inputs": [{"address": "server.response.headers.no_cookies", "key_path": ["x-integration-echo"]}], "regex": "^it-block-response$"}}], "transformers": [], "on_match": ["block"]},
+    {"id": "it-block-user", "name": "Block a user from the handler", "tags": {"type": "integration_tests", "category": "security_response"}, "conditions": [{"operator": "match_regex", "parameters": {"inputs": [{"address": "usr.id"}], "regex": "^it-blocked-user$"}}], "transformers": [], "on_match": ["block"]},
+    {"id": "it-query", "name": "Parsed query string", "tags": {"type": "integration_tests", "category": "attack_attempt"}, "conditions": [{"operator": "match_regex", "parameters": {"inputs": [{"address": "server.request.query"}], "regex": "^it-query-marker$"}}], "transformers": [], "on_match": []},
+    {"id": "it-uri-raw", "name": "Raw URI", "tags": {"type": "integration_tests", "category": "attack_attempt"}, "conditions": [{"operator": "match_regex", "parameters": {"inputs": [{"address": "server.request.uri.raw"}], "regex": "it-query-marker"}}], "transformers": [], "on_match": []},
+    {"id": "it-body", "name": "Parsed request body", "tags": {"type": "integration_tests", "category": "attack_attempt"}, "conditions": [{"operator": "match_regex", "parameters": {"inputs": [{"address": "server.request.body"}], "regex": "^it-body-marker$"}}], "transformers": [], "on_match": []},
+    {"id": "it-path-params", "name": "Path parameters", "tags": {"type": "integration_tests", "category": "attack_attempt"}, "conditions": [{"operator": "match_regex", "parameters": {"inputs": [{"address": "server.request.path_params"}], "regex": "^it-path-marker$"}}], "transformers": [], "on_match": []},
+    {"id": "it-response-headers", "name": "Response headers", "tags": {"type": "integration_tests", "category": "attack_attempt"}, "conditions": [{"operator": "match_regex", "parameters": {"inputs": [{"address": "server.response.headers.no_cookies", "key_path": ["x-integration-echo"]}], "regex": "^it-response-marker$"}}], "transformers": [], "on_match": []}
+  ]
+}

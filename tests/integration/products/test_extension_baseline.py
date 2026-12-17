@@ -9,7 +9,7 @@ import json
 import pytest
 
 import agent_log
-from conftest import EVENT_NAMES, run_function
+from conftest import EVENT_NAMES, load_event, run_function
 
 FUNCTION_KEY = "extension-baseline"
 # Custom metrics extension_baseline.py sends once per invocation, tagged with
@@ -63,7 +63,8 @@ def run(settings):
             for inv in invocations.values()
         )
 
-    return run_function(settings, FUNCTION_KEY, EVENT_NAMES, ready)
+    events = {name: load_event(name) for name in EVENT_NAMES}
+    return run_function(settings, FUNCTION_KEY, events, ready)
 
 
 def test_every_input_event_has_an_expectation():
