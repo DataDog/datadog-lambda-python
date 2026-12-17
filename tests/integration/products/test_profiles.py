@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 import zstandard
 
 import agent_log
@@ -93,3 +94,10 @@ def test_decode_profile():
 def test_other_records_ignored():
     trace = agent_log.Record(kind="http", fields={"path": "/v0.4/traces"})
     assert profiles.all_profiles([trace]) == []
+
+
+def test_cut_off_upload_fails_clearly():
+    record = _upload_record()
+    record.fields["truncated"] = True
+    with pytest.raises(ValueError, match="cut off"):
+        profiles.decode_profile(record)

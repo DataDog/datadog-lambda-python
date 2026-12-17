@@ -19,7 +19,8 @@ def profiled_cpu_work(seconds):
 def handle(event, context):
     # In Lambda the profiler uploads only after 60 seconds of execution, so
     # one invocation runs for longer than that. Mostly sleeping keeps the
-    # profile small enough for a single log line.
+    # profile small (tens of KB): a handler busy for the whole 70 seconds
+    # uploads about 2 MB, which takes many log lines to read back.
     end = time.monotonic() + event["seconds"]
     while time.monotonic() < end:
         profiled_cpu_work(0.05)

@@ -12,17 +12,19 @@ import boto3
 from botocore.config import Config
 
 # Lambda and CloudWatch Logs limits are shared by every pipeline using the
-# account, so back off and retry throttled calls. Invocations can run for up
-# to 90 seconds (the profiling function's timeout), and a read timeout would be
-# retried as a second invocation, so wait longer than that.
-_BOTO_CONFIG = Config(
-    retries={"mode": "standard", "max_attempts": 10}, read_timeout=120
-)
+# account, so back off and retry throttled calls.
+_BOTO_CONFIG = Config(retries={"mode": "standard", "max_attempts": 10})
+# Invoke is not idempotent: botocore would retry a connection error or read
+# timeout as a second invocation. So invoke() retries only throttling, which
+# Lambda rejects before running the function. Invocations run for up to 90
+# seconds (the profiling function's timeout), so wait longer than that.
+_INVOKE_CONFIG = Config(retries={"total_max_attempts": 1}, read_timeout=120)
+_INVOKE_ATTEMPTS = 10
 
 
 @functools.lru_cache(maxsize=None)
-def _client(service: str, region: str):
-    return boto3.client(service, region_name=region, config=_BOTO_CONFIG)
+def _client(service: str, region: str, config: Config = _BOTO_CONFIG):
+    return boto3.client(service, region_name=region, config=config)
 
 
 @dataclass
@@ -33,11 +35,18 @@ class Invocation:
 
 
 def invoke(region: str, function_name: str, event: Any) -> Invocation:
-    client = _client("lambda", region)
-    result = client.invoke(
-        FunctionName=function_name,
-        Payload=json.dumps(event).encode(),
-    )
+    client = _client("lambda", region, _INVOKE_CONFIG)
+    for attempt in range(_INVOKE_ATTEMPTS):
+        try:
+            result = client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps(event).encode(),
+            )
+            break
+        except client.exceptions.TooManyRequestsException:
+            if attempt == _INVOKE_ATTEMPTS - 1:
+                raise
+            time.sleep(min(2**attempt, 20))
     payload = result["Payload"].read()
     try:
         response = json.loads(payload)

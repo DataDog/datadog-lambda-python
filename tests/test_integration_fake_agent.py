@@ -97,6 +97,28 @@ def test_chunked_request_is_recorded(agent):
     assert info.path == "/info"
 
 
+@pytest.mark.parametrize(
+    "rest",
+    [b"8\r\nabc", b"", b"not-a-size"],
+    ids=["short-chunk", "no-size-line", "bad-size-line"],
+)
+def test_cut_off_chunked_request_is_recorded(agent, rest):
+    port, out = agent
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        sock.sendall(
+            b"POST /profiling/v1/input HTTP/1.1\r\nHost: x\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n5\r\nfirst\r\n" + rest
+        )
+        sock.shutdown(socket.SHUT_WR)
+        # The server closes the connection once it has recorded the request.
+        while sock.recv(1024):
+            pass
+
+    (record,) = agent_log.parse_records(out.getvalue().splitlines())
+    assert record.fields["truncated"] is True
+    assert record.body.startswith(b"first")
+
+
 def test_info_lists_trace_endpoints(agent):
     port, _ = agent
     status, payload = _request(port, "GET", "/info")

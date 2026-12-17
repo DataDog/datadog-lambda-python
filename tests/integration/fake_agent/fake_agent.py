@@ -78,35 +78,48 @@ def _make_handler(recorder, before_request):
         protocol_version = "HTTP/1.1"
 
         def _read_body(self):
-            if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
-                # ddtrace 3.x uploads profiles with chunked encoding.
-                chunks = []
-                while True:
-                    size = int(self.rfile.readline().split(b";")[0].strip(), 16)
-                    if not size:
-                        # Optional trailer lines, then an empty line
-                        while self.rfile.readline().strip():
-                            pass
-                        return b"".join(chunks)
-                    chunks.append(self.rfile.read(size))
-                    self.rfile.readline()  # CRLF after the chunk data
-            length = int(self.headers.get("Content-Length") or 0)
-            return self.rfile.read(length) if length else b""
+            """The request body, and whether it was cut off (the client closed
+            the connection before sending all of it)."""
+            if "chunked" not in self.headers.get("Transfer-Encoding", "").lower():
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length) if length else b""
+                return body, len(body) < length
+            # ddtrace 3.x uploads profiles with chunked encoding.
+            chunks = []
+            while True:
+                size_line = self.rfile.readline()
+                try:
+                    size = int(size_line.split(b";")[0].strip(), 16)
+                except ValueError:
+                    return b"".join(chunks), True
+                if not size:
+                    # Optional trailer lines, then an empty line
+                    while self.rfile.readline().strip():
+                        pass
+                    return b"".join(chunks), False
+                chunk = self.rfile.read(size)
+                chunks.append(chunk)
+                if len(chunk) < size:
+                    return b"".join(chunks), True
+                self.rfile.readline()  # CRLF after the chunk data
 
         def _handle(self):
             before_request()
-            body = self._read_body()
+            body, truncated = self._read_body()
             path = self.path.partition("?")[0]
             headers = {
                 k.lower(): v
                 for k, v in self.headers.items()
                 if k.lower() not in REDACTED_HEADERS
             }
-            recorder.record(
-                "http",
-                {"method": self.command, "path": path, "headers": headers},
-                body,
-            )
+            fields = {"method": self.command, "path": path, "headers": headers}
+            if truncated:
+                fields["truncated"] = True
+            recorder.record("http", fields, body)
+            if truncated:
+                # The client is gone; nothing to respond to.
+                self.close_connection = True
+                return
             if path.rstrip("/") == "/info":
                 payload = INFO
             elif path in TRACE_PATHS:

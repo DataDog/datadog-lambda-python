@@ -22,7 +22,8 @@ HANDLER_FUNCTION = "profiled_cpu_work"
 @pytest.fixture(scope="module")
 def run(settings):
     def ready(records, invocations):
-        return bool(profiles.all_profiles(records))
+        # Decoding happens in the profile fixture, so a bad upload fails there.
+        return any(profiles.is_profile_upload(r) for r in records)
 
     events = {"profiled": {"seconds": INVOCATION_SECONDS}}
     return run_function(settings, FUNCTION_KEY, events, ready)

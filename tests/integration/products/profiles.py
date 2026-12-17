@@ -36,6 +36,11 @@ class Profile:
 
 def decode_profile(record) -> Profile:
     """Decode a fake agent record of a profile upload."""
+    if record.fields.get("truncated"):
+        raise ValueError(
+            "profile upload was cut off after %d bytes (client closed the "
+            "connection)" % len(record.body)
+        )
     content_type = record.fields["headers"]["content-type"]
     message = email.message_from_bytes(
         b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + record.body
@@ -54,12 +59,12 @@ def decode_profile(record) -> Profile:
     return Profile(event, tags, attachments, sample_types, samples)
 
 
+def is_profile_upload(record) -> bool:
+    return record.kind == "http" and record.path == PROFILE_PATH
+
+
 def all_profiles(records) -> List[Profile]:
-    return [
-        decode_profile(r)
-        for r in records
-        if r.kind == "http" and r.path == PROFILE_PATH
-    ]
+    return [decode_profile(r) for r in records if is_profile_upload(r)]
 
 
 def _decompress(data: bytes) -> bytes:
