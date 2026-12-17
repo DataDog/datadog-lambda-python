@@ -89,18 +89,28 @@ def run_function(
     its logs hold a REPORT line for every invocation and
     `ready(records, invocations)` is true. Invocations must succeed, except
     those labelled in expected_errors, which must fail."""
+    unknown = set(expected_errors) - set(events)
+    assert not unknown, "expected_errors not in events: %r" % (sorted(unknown),)
     function_name = settings.function_name(key)
     # Only read logs from this run, with a margin for clock skew.
     start_ms = int((time.time() - LOG_CLOCK_SKEW_S) * 1000)
     invocations = {}
     for label, event in events.items():
         inv = aws.invoke(settings.region, function_name, event)
-        expect_error = label in expected_errors
-        assert (inv.function_error is not None) == expect_error, "%s with %s: %r" % (
-            function_name,
-            label,
-            inv.response,
-        )
+        if label in expected_errors:
+            assert (
+                inv.function_error is not None
+            ), "%s with %s unexpectedly succeeded: %r" % (
+                function_name,
+                label,
+                inv.response,
+            )
+        else:
+            assert inv.function_error is None, "%s with %s failed: %r" % (
+                function_name,
+                label,
+                inv.response,
+            )
         invocations[label] = inv
 
     state = {"lines": [], "records": [], "reported": False}
