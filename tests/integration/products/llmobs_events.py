@@ -45,7 +45,8 @@ def _json_body(record: agent_log.Record):
             "connection)" % (record.path, len(record.body))
         )
     body = record.body
-    if record.fields.get("headers", {}).get("content-encoding") == "gzip":
+    encoding = record.fields.get("headers", {}).get("content-encoding") or ""
+    if encoding.lower() == "gzip":
         body = gzip.decompress(body)
     return json.loads(body)
 

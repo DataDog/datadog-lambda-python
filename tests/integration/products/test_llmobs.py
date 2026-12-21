@@ -251,6 +251,7 @@ def test_sent_through_evp_proxy(run):
     assert evals
     for request in evals:
         assert request.fields["headers"][llmobs_events.EVP_SUBDOMAIN_HEADER] == "api"
+    # ddtrace 4.x sends spans on APM traces instead, so span_requests is empty there.
     for request in llmobs_events.span_requests(run.records):
         headers = request.fields["headers"]
         assert headers[llmobs_events.EVP_SUBDOMAIN_HEADER] == "llmobs-intake"

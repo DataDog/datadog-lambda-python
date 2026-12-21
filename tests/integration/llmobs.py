@@ -111,6 +111,8 @@ def handle(event, context):
     mode = event["mode"]
     if mode == "bedrock":
         completion = invoke_bedrock(event["prompt"])
-    else:
+    elif mode in ("sdk", "error"):
         completion = answer(event["prompt"], fail=mode == "error")
+    else:
+        raise ValueError("unknown mode: %r" % (mode,))
     return {"statusCode": 200, "body": completion}
