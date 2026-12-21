@@ -861,9 +861,9 @@ def test_exception_replay_enabled(monkeypatch):
     assert len(SignalUploader_periodic_calls) == 1
 
 
-@pytest.mark.skipif(sys.version_info < (3, 10), reason="needs ddtrace 4")
 def test_feature_flag_flush(monkeypatch):
     # Uses the real ddtrace, so this fails if ddtrace renames these private names.
+    pytest.importorskip("ddtrace", minversion="4.14.0")
     from ddtrace.internal.openfeature import _config as ffe_config
     from ddtrace.internal.openfeature import writer as ffe_writer
     from ddtrace.internal.openfeature._provider import DataDogProvider
