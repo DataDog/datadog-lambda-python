@@ -425,10 +425,10 @@ class _LambdaDecorator(object):
             if ffe_writer is not None:
                 if ffe_writer._EXPOSURE_WRITER is not None:
                     ffe_writer._EXPOSURE_WRITER.periodic()
-                    for provider in getattr(ffe_config, "_provider_instances", ()):
-                        writer = getattr(provider, "_flag_eval_evp_writer", None)
-                        if writer is not None:
-                            writer.periodic()
+                for provider in getattr(ffe_config, "_provider_instances", ()):
+                    writer = getattr(provider, "_flag_eval_evp_writer", None)
+                    if writer is not None:
+                        writer.periodic()
 
             # Flush exception replay
             if config.exception_replay_enabled:
