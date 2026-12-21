@@ -861,6 +861,27 @@ def test_exception_replay_enabled(monkeypatch):
     assert len(SignalUploader_periodic_calls) == 1
 
 
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="needs ddtrace 4")
+def test_feature_flag_flush(monkeypatch):
+    # Uses the real ddtrace, so this fails if ddtrace renames these private names.
+    from ddtrace.internal.openfeature import _config as ffe_config
+    from ddtrace.internal.openfeature import writer as ffe_writer
+    from ddtrace.internal.openfeature._provider import DataDogProvider
+
+    importlib.reload(wrapper)
+    provider = DataDogProvider()
+    evaluation_writer = type(provider._flag_eval_evp_writer)
+    calls = []
+    for cls in (ffe_writer.ExposureWriter, evaluation_writer):
+        monkeypatch.setattr(cls, "periodic", lambda self: calls.append(type(self)))
+    monkeypatch.setattr(ffe_writer, "_EXPOSURE_WRITER", ffe_writer.ExposureWriter())
+    monkeypatch.setattr(ffe_config, "_provider_instances", [provider])
+
+    wrapper.datadog_lambda_wrapper(lambda event, context: None)({}, get_mock_context())
+
+    assert calls == [ffe_writer.ExposureWriter, evaluation_writer]
+
+
 @patch("datadog_lambda.config.Config.profiling_enabled", True)
 def test_profiling_enabled(monkeypatch):
     importlib.reload(wrapper)
