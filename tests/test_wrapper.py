@@ -13,7 +13,7 @@ import datadog_lambda.wrapper as wrapper
 import datadog_lambda.xray as xray
 
 from datadog_lambda.config import config
-from datadog_lambda.metric import lambda_metric
+from datadog_lambda.metric import MetricsHandler, lambda_metric
 from datadog_lambda.thread_stats_writer import ThreadStatsWriter
 from ddtrace.trace import Span, tracer
 
@@ -114,6 +114,9 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
         self.mock_set_correlation_ids.assert_called()
         self.mock_inject_correlation_ids.assert_called()
 
+    # metrics_handler is chosen at import time from DD_FLUSH_TO_LOG, so setting
+    # the env var here alone would leave metrics buffered in ThreadStats.
+    @patch("datadog_lambda.metric.metrics_handler", MetricsHandler.FORWARDER)
     def test_datadog_lambda_wrapper_flush_to_log(self):
         self.addCleanup(os.environ.pop, "DD_FLUSH_TO_LOG", None)
         os.environ["DD_FLUSH_TO_LOG"] = "True"
@@ -126,6 +129,9 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
         lambda_handler(lambda_event, get_mock_context())
 
         self.mock_threadstats_flush_distributions.assert_not_called()
+        self.mock_write_metric_point_to_stdout.assert_any_call(
+            "test.metric", 100, timestamp=None, tags=ANY
+        )
 
     def test_datadog_lambda_wrapper_flush_in_thread(self):
         # force ThreadStats to flush in thread
