@@ -20,7 +20,9 @@
 #   3. Install lambda-python's runtime + dev dependencies. pip resolves the
 #      whole graph in one pass against the (possibly rewritten) pyproject.toml,
 #      so any version conflicts surface as install errors instead of
-#      runtime surprises.
+#      runtime surprises. Test tools are pinned by tests/constraints.txt
+#      (see scripts/update_test_constraints.sh); runtime dependencies such as
+#      ddtrace are not, so they resolve the same way as in the layer build.
 #   4. Install poetry.
 #
 # Same dep-resolution path as scripts/build_layers.sh — both source
@@ -67,7 +69,7 @@ fi
 
 python3 -m venv venv
 source venv/bin/activate
-pip install .[dev]
-pip install poetry
+pip install .[dev] -c tests/constraints.txt
+pip install poetry -c tests/constraints.txt
 
 python -c "import ddtrace; print('ddtrace version:', ddtrace.__version__)"

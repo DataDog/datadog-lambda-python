@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: '0 0,12 * * *' # Runs every day at midnight and noon utc
 
+env:
+  # Pin test tools (tests/constraints.txt) on pushes and PRs. Scheduled runs
+  # install the newest versions so upstream breakage shows up there first.
+  TEST_CONSTRAINTS: ${{ github.event_name != 'schedule' && '-c tests/constraints.txt' || '' }}
+
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -26,7 +31,7 @@ jobs:
           pip install virtualenv
           virtualenv venv
           source venv/bin/activate
-          pip install .[dev]
+          pip install .[dev] $TEST_CONSTRAINTS
 
       - name: Check formatting
         run: |
@@ -73,7 +78,7 @@ jobs:
           pip install virtualenv
           virtualenv venv
           source venv/bin/activate
-          pip install .[dev]
+          pip install .[dev] $TEST_CONSTRAINTS
 
       - name: Run tests
         run: |

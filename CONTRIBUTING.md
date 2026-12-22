@@ -32,6 +32,10 @@ We love pull requests. For new features, consider opening an issue to discuss th
    ```bash
    ./scripts/run_tests.sh
    ```
+   Test tools such as pytest and flake8 are pinned in `tests/constraints.txt`. After changing the `dev` extras in `pyproject.toml`, or to update the pins, regenerate it (requires [uv](https://docs.astral.sh/uv/)):
+   ```bash
+   ./scripts/update_test_constraints.sh
+   ```
 1. Run the integration tests against your own AWS account and Datadog org (or ask a Datadog member to run):
    ```bash
    BUILD_LAYERS=true DD_API_KEY=<your Datadog api key> ./scripts/run_integration_tests.sh
