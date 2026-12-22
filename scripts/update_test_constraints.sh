@@ -5,8 +5,9 @@
 # This product includes software developed at Datadog (https://www.datadoghq.com/).
 
 # Regenerates tests/constraints.txt, the pinned versions of the test tools
-# (pytest and its plugins, flake8, botocore and their dependencies) that the
-# lint and unit-test jobs install with `pip install .[dev] -c tests/constraints.txt`.
+# (pytest and its plugins, flake8, botocore, Black and their dependencies)
+# that the lint and unit-test jobs install with
+# `pip install .[dev] -c tests/constraints.txt`.
 #
 # Packages the library itself installs (ddtrace, datadog, urllib3, requests,
 # ...) are left out on purpose: the layer build installs the newest matching
@@ -34,7 +35,17 @@ compile() {
     uv pip compile --quiet --universal --python-version "$OLDEST_PYTHON" \
         --no-header --no-annotate "$workdir/in.txt" -o "$2"
 }
-compile ".[dev]" "$workdir/dev.txt"
+
+# scripts/check_format.sh installs Black separately; pin its dependencies too.
+# Black is only used on Python 3.9+, the oldest version it supports.
+BLACK_VERSION=$(sed -nE 's/.*black==([0-9][0-9.]*).*/\1/p' scripts/check_format.sh | head -n 1)
+if [ -z "$BLACK_VERSION" ]; then
+    echo "could not find the Black version in scripts/check_format.sh" >&2
+    exit 1
+fi
+
+compile ".[dev]
+black==$BLACK_VERSION ; python_full_version >= '3.9'" "$workdir/dev.txt"
 compile "." "$workdir/runtime.txt"
 
 # Names of everything the runtime install pulls in.
