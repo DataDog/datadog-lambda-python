@@ -905,8 +905,13 @@ def test_profiling_enabled(monkeypatch):
 
 
 @patch("datadog_lambda.config.Config.llmobs_enabled", True)
-def test_llmobs_enabled(monkeypatch):
+def test_llmobs_enabled(monkeypatch, request):
     importlib.reload(wrapper)
+
+    # LLMObs.enable() is real here and changes global tracer state (it adds
+    # LLMObs tags to propagated headers). It succeeds when DD_SERVICE and
+    # DD_API_KEY are set, as in CI, so always turn it back off.
+    request.addfinalizer(wrapper.LLMObs.disable)
 
     original_LLMObs_enable = wrapper.LLMObs.enable
     LLMObs_enable_calls = []
