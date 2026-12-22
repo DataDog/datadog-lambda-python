@@ -31,7 +31,7 @@ description = "Python module to generate and modify bytecode"
 optional = false
 python-versions = ">=3.8"
 groups = ["main"]
-markers = "python_version < \"3.10\""
+markers = "python_version == \"3.8\""
 files = [
     {file = "bytecode-0.16.1-py3-none-any.whl", hash = "sha256:1d4b61ed6bade4bff44127c8283bef8131a664ce4dbe09d64a88caf329939f35"},
     {file = "bytecode-0.16.1.tar.gz", hash = "sha256:8fbbb637c880f339e564858bc6c7984ede67ae97bc71343379a535a9a4baf398"},
@@ -47,10 +47,26 @@ description = "Python module to generate and modify bytecode"
 optional = false
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "python_version >= \"3.10\""
+markers = "python_version >= \"3.9\" and python_version < \"3.15.0\""
 files = [
     {file = "bytecode-0.17.0-py3-none-any.whl", hash = "sha256:64fb10cde1db7ef5cc39bd414ecebd54ba3b40e1c4cf8121ca5e72f170916ff8"},
     {file = "bytecode-0.17.0.tar.gz", hash = "sha256:0c37efa5bd158b1b873f530cceea2c645611d55bd2dc2a4758b09f185749b6fd"},
+]
+
+[package.dependencies]
+typing_extensions = {version = "*", markers = "python_version < \"3.10\""}
+
+[[package]]
+name = "bytecode"
+version = "0.19.3"
+description = "Python module to generate and modify bytecode"
+optional = false
+python-versions = ">=3.11"
+groups = ["main"]
+markers = "python_version >= \"3.15.0\""
+files = [
+    {file = "bytecode-0.19.3-py3-none-any.whl", hash = "sha256:d478d898113f078fafd04245ee8afc11f9e396e8255e69cd571de5c8ed7fb6ac"},
+    {file = "bytecode-0.19.3.tar.gz", hash = "sha256:75daf0187a42d7191d96012d53af9a1d565a53fdcde341ca8abe1f7c04681db9"},
 ]
 
 [[package]]
@@ -174,7 +190,7 @@ description = "Cross-platform colored terminal text."
 optional = true
 python-versions = "!=3.0.*,!=3.1.*,!=3.2.*,!=3.3.*,!=3.4.*,!=3.5.*,!=3.6.*,>=2.7"
 groups = ["main"]
-markers = "extra == \"dev\" and sys_platform == \"win32\""
+markers = "sys_platform == \"win32\" and extra == \"dev\""
 files = [
     {file = "colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6"},
     {file = "colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44"},
@@ -298,7 +314,7 @@ description = "Datadog APM client library"
 optional = false
 python-versions = "<3.15,>=3.9"
 groups = ["main"]
-markers = "python_version >= \"3.10\""
+markers = "python_version >= \"3.10\" and python_version < \"3.15.0\""
 files = [
     {file = "ddtrace-4.7.1-cp310-cp310-macosx_14_0_arm64.whl", hash = "sha256:74ba511e6669bd88dba1f9fe5d03170bc741305a97f6b8331f3d35ca754d8c82"},
     {file = "ddtrace-4.7.1-cp310-cp310-macosx_14_0_x86_64.whl", hash = "sha256:8149302841f058c68c57f1c89e4ee273d9f7de30fdeb2ae047d90a32dc1b6096"},
@@ -370,6 +386,100 @@ wrapt = ">=1,<3"
 [package.extras]
 opentelemetry = ["opentelemetry-exporter-otlp (>=1,<2)"]
 opentracing = ["opentracing (>=2,<3)"]
+
+[[package]]
+name = "ddtrace"
+version = "4.18.0"
+description = "Datadog APM client library"
+optional = false
+python-versions = "<3.16,>=3.9"
+groups = ["main"]
+markers = "python_version >= \"3.15.0\""
+files = [
+    {file = "ddtrace-4.18.0-cp310-cp310-macosx_14_0_arm64.whl", hash = "sha256:df2ed7194e982d798150b31ff6dc7593bc4703978b16aa875af599674d7a85f5"},
+    {file = "ddtrace-4.18.0-cp310-cp310-macosx_14_0_x86_64.whl", hash = "sha256:e353e4779c401daa84cdd46915b30b1e088bd8eda5ce6d6c85c0e2cbdb1a1bcf"},
+    {file = "ddtrace-4.18.0-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:4a54b7d4836d2db68c8f569d3e473290b146ddf26c5889c203b4879c86206ea1"},
+    {file = "ddtrace-4.18.0-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:466a385094582b0279e9868ce9da64dd9ea83e31496bace9f0462bd9bec0de72"},
+    {file = "ddtrace-4.18.0-cp310-cp310-musllinux_1_2_aarch64.whl", hash = "sha256:299ee17b307c8ac726399a1b90ba9cfc8bfe78ad7569c8cf9662bdea6d24af06"},
+    {file = "ddtrace-4.18.0-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:8f50d474b032108241156e327912344fab1c8f5e8ac31c64354d6f52b0dd6c65"},
+    {file = "ddtrace-4.18.0-cp310-cp310-win32.whl", hash = "sha256:3af08b54a9acd42a2336fcf35645cb5ee069b5c76af47d9a37d11a41cbd8a072"},
+    {file = "ddtrace-4.18.0-cp310-cp310-win_amd64.whl", hash = "sha256:19d6bc3be0fef67836b6f149380b09660bd8a67402b9882b156e1844c943a770"},
+    {file = "ddtrace-4.18.0-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:f960da51f79833b7609dc679148c1491e31a848344bc87913f7ddb096768c59b"},
+    {file = "ddtrace-4.18.0-cp311-cp311-macosx_14_0_x86_64.whl", hash = "sha256:16bcdd35d8d6e6c1136813b15347684a900dee81a8187f151ff1fae09fac6903"},
+    {file = "ddtrace-4.18.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:02579aaa717c9ec5cce156ed95eae1953096c215624a6eab0506a1c8444ba5e9"},
+    {file = "ddtrace-4.18.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:771ee5b50839dcce95af90c07042138e64ac83ef9c059095a9e67e814b235835"},
+    {file = "ddtrace-4.18.0-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:d5c2dec44177186d23c68b893a742169ddda9b20cb887ed9dbd7ac61faf972ce"},
+    {file = "ddtrace-4.18.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:1347f1e508b8960edf5f79f3432a5b714f994f828aeb72851c558eb931fac86d"},
+    {file = "ddtrace-4.18.0-cp311-cp311-win32.whl", hash = "sha256:973629e37df33d641b8d2cf613e9fa3c17b225b18393f22e06bbb19edc0be525"},
+    {file = "ddtrace-4.18.0-cp311-cp311-win_amd64.whl", hash = "sha256:c521808294c3a06e428d57341c69643813cb862c0fa99a00835e9dbd8b52a3de"},
+    {file = "ddtrace-4.18.0-cp311-cp311-win_arm64.whl", hash = "sha256:d693af3c48fe93f7b1d4ce6255c55f90c7561a30406f1eb436119b5a8b87c2ca"},
+    {file = "ddtrace-4.18.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:94d79ff3fdaf7b60b66c25305f0d576b3cb8a9efd9dbf6e4e5df5d09dcb90c43"},
+    {file = "ddtrace-4.18.0-cp312-cp312-macosx_14_0_x86_64.whl", hash = "sha256:a9363c8cb12379d775951e1c7f0f74ba3034c5492eb28f10383c2175fa398d3b"},
+    {file = "ddtrace-4.18.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5b20c0281803bfe8367430cdcf3fb9f586024fc8b45231a5795da7a9025020dd"},
+    {file = "ddtrace-4.18.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:d4993fa71f6d171448b9d67ff35763845448eb662431c5aafa72ec970748b04a"},
+    {file = "ddtrace-4.18.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:f95f6ad66f040ab28498e8ff2faa539bb9dc4f19164f36c5cb5c9bd329a405ae"},
+    {file = "ddtrace-4.18.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:ebfe24212d9edec953a54d02e4dbb78fe41bd3e6a7cdd290aca123e2561b5741"},
+    {file = "ddtrace-4.18.0-cp312-cp312-win32.whl", hash = "sha256:1c3ad703d7709c01c0529b650cfdbad0a63493f3203c59df215a99e89bb5c5ce"},
+    {file = "ddtrace-4.18.0-cp312-cp312-win_amd64.whl", hash = "sha256:e62c3a033376f77462dd29d5144ec96504587bfa0771f1babd87ca3d51f9dba8"},
+    {file = "ddtrace-4.18.0-cp312-cp312-win_arm64.whl", hash = "sha256:9e651f10703af2e43fcc592edca8da09d58702119d671fa7ad268ba63252aacb"},
+    {file = "ddtrace-4.18.0-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:5da373f6b1e2ef9a6f84736442c89bf63ce7eba980e7ce159abb34c8fea4fa9d"},
+    {file = "ddtrace-4.18.0-cp313-cp313-macosx_14_0_x86_64.whl", hash = "sha256:5a508999f07613ef756d55247b1b654100b38c91f71a363866677ef6af7ba8ff"},
+    {file = "ddtrace-4.18.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:0eea9e824e7cd10c0761cc688837f1948e1b80e9b4813e75c53855b9254a21a5"},
+    {file = "ddtrace-4.18.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:46d97e50e69c09df4116c321b090aacfa98764bdd8a5963e687a62a16317891f"},
+    {file = "ddtrace-4.18.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:c022e2fa1f8ad49e6fd12375a48e2820becb62de79725cc45b2ee79cede06d90"},
+    {file = "ddtrace-4.18.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:e163cc5aac1d1c7d12c566e4b848e5925aa2aeb2b58e0852deae1b061760d8f1"},
+    {file = "ddtrace-4.18.0-cp313-cp313-win32.whl", hash = "sha256:e6bd7f9f3b0757856e2c58070f9eb3c7c7c659eb051ff2e61e2080b02a4bbf8f"},
+    {file = "ddtrace-4.18.0-cp313-cp313-win_amd64.whl", hash = "sha256:807358cf546bce28fe6814003672c255c095ca9d1b745bc99d808aa0c6cffc74"},
+    {file = "ddtrace-4.18.0-cp313-cp313-win_arm64.whl", hash = "sha256:c2c6f1ff9ea8b5f93f70e5a1f192b5206bf3ba4390badae6d6b3113cf57fc9eb"},
+    {file = "ddtrace-4.18.0-cp314-cp314-macosx_14_0_arm64.whl", hash = "sha256:043ca13ee87f34292c9a012b8c831df4eb1662f96c13468b7d0a94efa6a631e1"},
+    {file = "ddtrace-4.18.0-cp314-cp314-macosx_14_0_x86_64.whl", hash = "sha256:f53ec7bc7458be3d0bb6daee49ba64033dd0c8c99d4b76580b581e9490967769"},
+    {file = "ddtrace-4.18.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:e0f18d5c5834681771a3a9b1239b9e9bc84313ad5b80f04ce4df8c6027421e02"},
+    {file = "ddtrace-4.18.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f8e8c009a5df96cc84452710f885316fef5d9f4fd4f8fc8b9d01fd57b9b6c3ac"},
+    {file = "ddtrace-4.18.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:8750665d1fd3532e060329486e3ebfc1650c453ea45e71818aa0e5c31ba60ddb"},
+    {file = "ddtrace-4.18.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:7154e0e160c1688040e3953c05e01dbee0fb61c1666fbc87fcd20497501420fa"},
+    {file = "ddtrace-4.18.0-cp314-cp314-win32.whl", hash = "sha256:4fd9b4f97f76c18fb9ea2d491857569288221f0a287b1841b2f150e77f6c2913"},
+    {file = "ddtrace-4.18.0-cp314-cp314-win_amd64.whl", hash = "sha256:a6f45ae57ee2a20651c7b80503c2b0954f333c46fadb7fe9b77b9409bbd3afb2"},
+    {file = "ddtrace-4.18.0-cp314-cp314-win_arm64.whl", hash = "sha256:e70fb054b64d6d61560bb6969e2397cb46096cbe1895fedd0b3687b8aef466ca"},
+    {file = "ddtrace-4.18.0-cp315-cp315-macosx_14_0_arm64.whl", hash = "sha256:0f9fddd015152412e24624b1b07151699837a4beb6b305eb5420ee5d5987f0aa"},
+    {file = "ddtrace-4.18.0-cp315-cp315-macosx_14_0_x86_64.whl", hash = "sha256:df92c10665d1ae0d89c4f07186495240af8482f913e8ad509e9d6fba028ea1cf"},
+    {file = "ddtrace-4.18.0-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:cdc62cd26526b68bb8eb8c37181ba437c8500b8540f2ca614ebd7f9e0a0fa7e2"},
+    {file = "ddtrace-4.18.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:83d2eff9ca3cbc8d9db59523134b6a4df54896e54582b87eaaa4981972bd5bdc"},
+    {file = "ddtrace-4.18.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:e434efe5df7e9cbf4fc59c2c51fa3cf294a0be23d65f756a73c3147421b24d5b"},
+    {file = "ddtrace-4.18.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:5ed8abd82b0609d90079b083993dbfbda4ba5f56d6152fa68e12350ee033db50"},
+    {file = "ddtrace-4.18.0-cp39-cp39-macosx_14_0_arm64.whl", hash = "sha256:05aa10cb5a6032f4bd5861f9e064083254e744edc7947fe049b72d7b51e07aa0"},
+    {file = "ddtrace-4.18.0-cp39-cp39-macosx_14_0_x86_64.whl", hash = "sha256:252495b4b6d2675a722068d1c75dd936c535d1718c7f33fd4bc41c1bc23308e0"},
+    {file = "ddtrace-4.18.0-cp39-cp39-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:e822e074fd7b3d989ffc2efcd627ea77b1afe521d0ee4ec81b7fd30d350f63e4"},
+    {file = "ddtrace-4.18.0-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:c6bcd50016823e32480a7e3f3abe7efbb8dda3a921bc1ad477c5680624c2188b"},
+    {file = "ddtrace-4.18.0-cp39-cp39-musllinux_1_2_aarch64.whl", hash = "sha256:da2f7b122410bec84c6b7109f1f5dae0af328e101ab40c5cd94695d484b933f0"},
+    {file = "ddtrace-4.18.0-cp39-cp39-musllinux_1_2_x86_64.whl", hash = "sha256:6d72f70af1e03d32bc406a3d5393b3393c3182733d1ad028ddb62bd7d5b8d74a"},
+    {file = "ddtrace-4.18.0-cp39-cp39-win32.whl", hash = "sha256:c9275009230b4c44627ddfe505e6f8ef1ac6542ff7ec1055da912d1f100606d8"},
+    {file = "ddtrace-4.18.0-cp39-cp39-win_amd64.whl", hash = "sha256:2bd9394248c767e6004c2e3d01a63b04ae03bb65a871004ce9b1e333c0c7ddfa"},
+    {file = "ddtrace-4.18.0.tar.gz", hash = "sha256:05eca25b48014d1565bc9c989bfca98d116692c4973af2a5513d52a2371a6839"},
+]
+
+[package.dependencies]
+bytecode = {version = ">=0.19.0,<1", markers = "python_version >= \"3.15.0\""}
+ddtrace-internal = "0.3.0"
+envier = ">=0.6.1,<0.7.0"
+opentelemetry-api = ">=1,<2"
+wrapt = ">=1,<2.2.0 || >2.2.0,<3"
+
+[package.extras]
+openfeature = ["openfeature-sdk (>=0.8,<1)"]
+opentelemetry = ["opentelemetry-exporter-otlp (>=1,<2)"]
+
+[[package]]
+name = "ddtrace-internal"
+version = "0.3.0"
+description = "Stub internal Datadog Python package (ddtrace-internal)."
+optional = false
+python-versions = ">=3.9"
+groups = ["main"]
+markers = "python_version >= \"3.15.0\""
+files = [
+    {file = "ddtrace_internal-0.3.0-py3-none-any.whl", hash = "sha256:8bd3432f28b8f96ee6e4a6c0e61720b4d420c0956a8c2cb4a02c56b690b9538e"},
+    {file = "ddtrace_internal-0.3.0.tar.gz", hash = "sha256:e556310ccb86b3599df6e2f85c7a4fc4560cbc7594299d5def20db74b02084b9"},
+]
 
 [[package]]
 name = "deprecated"
@@ -624,7 +734,7 @@ description = "pytest: simple powerful testing with Python"
 optional = true
 python-versions = ">=3.8"
 groups = ["main"]
-markers = "python_version < \"3.10\" and extra == \"dev\""
+markers = "extra == \"dev\" and python_version < \"3.10\""
 files = [
     {file = "pytest-8.3.4-py3-none-any.whl", hash = "sha256:50e16d954148559c9a74109af1eaf0c945ba2d8f30f0a3d3335edde19788b6f6"},
     {file = "pytest-8.3.4.tar.gz", hash = "sha256:965370d062bce11e73868e0335abac31b4d3de0e82f4007408d242b4f8610761"},
@@ -687,6 +797,72 @@ pytest = ">=3.8"
 aspect = ["aspectlib"]
 elasticsearch = ["elasticsearch"]
 histogram = ["pygal", "pygaljs"]
+
+[[package]]
+name = "pytest-randomly"
+version = "3.15.0"
+description = "Pytest plugin to randomly order tests and control random.seed."
+optional = true
+python-versions = ">=3.8"
+groups = ["main"]
+markers = "python_version == \"3.8\" and extra == \"dev\""
+files = [
+    {file = "pytest_randomly-3.15.0-py3-none-any.whl", hash = "sha256:0516f4344b29f4e9cdae8bce31c4aeebf59d0b9ef05927c33354ff3859eeeca6"},
+    {file = "pytest_randomly-3.15.0.tar.gz", hash = "sha256:b908529648667ba5e54723088edd6f82252f540cc340d748d1fa985539687047"},
+]
+
+[package.dependencies]
+importlib-metadata = {version = ">=3.6.0", markers = "python_version < \"3.10\""}
+pytest = "*"
+
+[[package]]
+name = "pytest-randomly"
+version = "4.0.1"
+description = "Pytest plugin to randomly order tests and control random.seed."
+optional = true
+python-versions = ">=3.9"
+groups = ["main"]
+markers = "python_version == \"3.9\" and extra == \"dev\""
+files = [
+    {file = "pytest_randomly-4.0.1-py3-none-any.whl", hash = "sha256:e0dfad2fd4f35e07beff1e47c17fbafcf98f9bf4531fd369d9260e2f858bfcb7"},
+    {file = "pytest_randomly-4.0.1.tar.gz", hash = "sha256:174e57bb12ac2c26f3578188490bd333f0e80620c3f47340158a86eca0593cd8"},
+]
+
+[package.dependencies]
+importlib-metadata = {version = ">=3.6", markers = "python_version < \"3.10\""}
+pytest = "*"
+
+[[package]]
+name = "pytest-randomly"
+version = "5.0.0"
+description = "Pytest plugin to randomly order tests and control random.seed."
+optional = true
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "python_version == \"3.10\" and extra == \"dev\""
+files = [
+    {file = "pytest_randomly-5.0.0-py3-none-any.whl", hash = "sha256:8a0d4703115c0c25b38b6e129fc16b1947b9643ff26a41bc1d185d7e5a7689c1"},
+    {file = "pytest_randomly-5.0.0.tar.gz", hash = "sha256:e9c575a5873ef168ddbe340ed9e97ce9edb4492ccc821e4b2ac6bb1f0ed515d2"},
+]
+
+[package.dependencies]
+pytest = ">=8"
+
+[[package]]
+name = "pytest-randomly"
+version = "5.1.0"
+description = "Pytest plugin to randomly order tests and control random.seed."
+optional = true
+python-versions = ">=3.11"
+groups = ["main"]
+markers = "python_version >= \"3.11.0\" and extra == \"dev\""
+files = [
+    {file = "pytest_randomly-5.1.0-py3-none-any.whl", hash = "sha256:fb9004e6821422291087d0294fd62f45ff304094db11fbdff8f2fe1ed20764d8"},
+    {file = "pytest_randomly-5.1.0.tar.gz", hash = "sha256:cdf8af20419969d273b97c8e7c8d688200807e815bdc733cf2a6af183080ad58"},
+]
+
+[package.dependencies]
+pytest = ">=8"
 
 [[package]]
 name = "python-dateutil"
@@ -1144,9 +1320,9 @@ test = ["big-O", "importlib-resources ; python_version < \"3.9\"", "jaraco.funct
 type = ["pytest-mypy"]
 
 [extras]
-dev = ["botocore", "flake8", "pytest", "pytest", "pytest-benchmark", "requests", "requests"]
+dev = ["botocore", "flake8", "pytest", "pytest", "pytest-benchmark", "pytest-randomly", "pytest-randomly", "requests", "requests"]
 
 [metadata]
 lock-version = "2.1"
-python-versions = ">=3.8.0,<3.15"
-content-hash = "6b92c24d6653f8f74df7d8d3e31aed3906e906e183a98a8f81f8721da78b1841"
+python-versions = ">=3.8.0,<3.16"
+content-hash = "eec32bfb0895d0be196f53bbc43517ccc7f181c4563c54e293025cd86a84399f"
