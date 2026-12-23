@@ -918,7 +918,11 @@ def test_llmobs_enabled(monkeypatch, request):
 
     def LLMObs_enable(*args, **kwargs):
         LLMObs_enable_calls.append((args, kwargs))
-        return original_LLMObs_enable(*args, **kwargs)
+        # Skip patching integrations (requests, urllib3, ...): LLMObs.disable()
+        # doesn't unpatch them, so later tests would send real trace headers.
+        return original_LLMObs_enable(
+            *args, **{**kwargs, "integrations_enabled": False}
+        )
 
     original_LLMObs_flush = wrapper.LLMObs.flush
     LLMObs_flush_calls = []
