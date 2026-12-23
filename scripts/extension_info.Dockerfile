@@ -21,11 +21,13 @@ ENV AWS_REGION=eu-west-1 AWS_LAMBDA_FUNCTION_TIMEOUT=10 \
 # (the emulator's port) or 8126 (an agent's, whose /info would be read in place
 # of the extension's). The check fails the build if isolation doesn't hold.
 RUN --network=none \
-    if curl -s --noproxy '*' -o /dev/null http://127.0.0.1:8080/ || \
-        curl -s --noproxy '*' -o /dev/null http://127.0.0.1:8126/info; then \
-      echo "Another process listens on port 8080 or 8126 in this build step" >&2; \
-      exit 1; \
-    fi; \
+    for port in 8080 8126; do \
+      curl -s --noproxy '*' --max-time 2 -o /dev/null "http://127.0.0.1:$port/"; \
+      if [ $? -ne 7 ]; then \
+        echo "Another process listens on port $port in this build step" >&2; \
+        exit 1; \
+      fi; \
+    done; \
     DD_API_KEY=fake /lambda-entrypoint.sh extension_info.handler & \
     curl -sS --fail --noproxy '*' --retry 10 --retry-connrefused --retry-delay 1 --max-time 20 \
       -d '{}' http://127.0.0.1:8080/2015-03-31/functions/function/invocations -o /tmp/info.json; \
