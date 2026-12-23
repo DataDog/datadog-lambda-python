@@ -28,8 +28,14 @@ class Record:
         return self.fields.get("path", "")
 
     @property
+    def is_accepted_request(self) -> bool:
+        """An HTTP request to an endpoint the extension supports. The fake agent
+        rejects others with a 404, so their data would be lost in production."""
+        return self.kind == "http" and self.fields.get("status") != 404
+
+    @property
     def is_trace_request(self) -> bool:
-        return self.kind == "http" and self.path in TRACE_PATHS
+        return self.is_accepted_request and self.path in TRACE_PATHS
 
 
 class MalformedRecordError(ValueError):
