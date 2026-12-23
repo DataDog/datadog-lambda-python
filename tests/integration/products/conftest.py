@@ -126,7 +126,13 @@ def run_function(
         return reported and ready(records, invocations)
 
     if not aws.poll(check, LOGS_TIMEOUT_S):
-        seen = sorted({"%s %s" % (r.kind, r.path) for r in state["records"]})
+        seen = sorted(
+            {
+                "%s %s%s"
+                % (r.kind, r.path, " (404)" if r.fields.get("status") == 404 else "")
+                for r in state["records"]
+            }
+        )
         pytest.fail(
             "Timed out after %ss waiting for %s "
             "(log_lines=%d, reported=%s, fake agent records seen=%r)"

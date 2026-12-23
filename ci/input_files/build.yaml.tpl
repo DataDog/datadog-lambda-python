@@ -32,8 +32,9 @@ default:
   - apt-get install -y ca-certificates curl gnupg xxd
   - mkdir -p /etc/apt/keyrings
   - curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg
-  # We are explicitly setting the node_20.x version for the installation
-  - echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list
+  # We are explicitly setting the node_22.x version for the installation
+  # (sax@2.0.0, pulled in by serverless via xml2js, requires node >=22)
+  - echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list
   - apt-get update
   - apt-get install nodejs -y
   - npm install --global yarn
@@ -123,6 +124,7 @@ integration-test ({{ $runtime.name }}-{{ $runtime.arch }}):
   cache: &{{ $runtime.name }}-{{ $runtime.arch }}-cache
   variables:
     CI_ENABLE_CONTAINER_IMAGE_BUILDS: "true"
+    LAMBDA_PYTHON_IMAGE: registry.ddbuild.io/images/mirror/lambda/python:3.13
   before_script:
     - *install-python-tools
     - *install-node

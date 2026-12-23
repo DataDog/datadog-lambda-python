@@ -1,7 +1,7 @@
-import os
-import unittest
 from datetime import datetime, timedelta
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
+
+import pytest
 
 from botocore.exceptions import ClientError as BotocoreClientError
 from datadog.api.exceptions import ClientError
@@ -18,17 +18,18 @@ from datadog_lambda.tags import dd_lambda_layer_tag
 from datadog_lambda.thread_stats_writer import ThreadStatsWriter
 
 
-class TestLambdaMetric(unittest.TestCase):
-    def setUp(self):
-        lambda_stats_patcher = patch("datadog_lambda.metric.lambda_stats")
-        self.mock_metric_lambda_stats = lambda_stats_patcher.start()
-        self.addCleanup(lambda_stats_patcher.stop)
-
-        stdout_metric_patcher = patch(
-            "datadog_lambda.metric.write_metric_point_to_stdout"
-        )
-        self.mock_write_metric_point_to_stdout = stdout_metric_patcher.start()
-        self.addCleanup(stdout_metric_patcher.stop)
+class TestLambdaMetric:
+    @pytest.fixture(autouse=True)
+    def mock_metric_writers(self):
+        with patch("datadog_lambda.metric.lambda_stats") as mock_lambda_stats:
+            with patch(
+                "datadog_lambda.metric.write_metric_point_to_stdout"
+            ) as mock_write_metric_point_to_stdout:
+                self.mock_metric_lambda_stats = mock_lambda_stats
+                self.mock_write_metric_point_to_stdout = (
+                    mock_write_metric_point_to_stdout
+                )
+                yield
 
     def test_lambda_metric_tagged_with_dd_lambda_layer(self):
         lambda_metric("test", 1)
@@ -46,29 +47,25 @@ class TestLambdaMetric(unittest.TestCase):
 
     # let's fake that the extension is present, this should override DD_FLUSH_TO_LOG
     @patch("datadog_lambda.metric.should_use_extension", True)
-    def test_select_metrics_handler_extension_despite_flush_to_logs(self):
-        os.environ["DD_FLUSH_TO_LOG"] = "True"
-        self.assertEqual(MetricsHandler.EXTENSION, _select_metrics_handler())
-        del os.environ["DD_FLUSH_TO_LOG"]
+    def test_select_metrics_handler_extension_despite_flush_to_logs(self, monkeypatch):
+        monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
+        assert MetricsHandler.EXTENSION == _select_metrics_handler()
 
     @patch("datadog_lambda.metric.should_use_extension", False)
-    def test_select_metrics_handler_forwarder_when_flush_to_logs(self):
-        os.environ["DD_FLUSH_TO_LOG"] = "True"
-        self.assertEqual(MetricsHandler.FORWARDER, _select_metrics_handler())
-        del os.environ["DD_FLUSH_TO_LOG"]
+    def test_select_metrics_handler_forwarder_when_flush_to_logs(self, monkeypatch):
+        monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
+        assert MetricsHandler.FORWARDER == _select_metrics_handler()
 
     @patch("datadog_lambda.metric.should_use_extension", False)
-    def test_select_metrics_handler_dd_api_fallback(self):
-        os.environ["DD_FLUSH_TO_LOG"] = "False"
-        self.assertEqual(MetricsHandler.DATADOG_API, _select_metrics_handler())
-        del os.environ["DD_FLUSH_TO_LOG"]
+    def test_select_metrics_handler_dd_api_fallback(self, monkeypatch):
+        monkeypatch.setenv("DD_FLUSH_TO_LOG", "False")
+        assert MetricsHandler.DATADOG_API == _select_metrics_handler()
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
     @patch("datadog_lambda.metric.should_use_extension", False)
-    def test_select_metrics_handler_has_no_fallback_in_fips_mode(self):
-        os.environ["DD_FLUSH_TO_LOG"] = "False"
-        self.assertEqual(MetricsHandler.NO_METRICS, _select_metrics_handler())
-        del os.environ["DD_FLUSH_TO_LOG"]
+    def test_select_metrics_handler_has_no_fallback_in_fips_mode(self, monkeypatch):
+        monkeypatch.setenv("DD_FLUSH_TO_LOG", "False")
+        assert MetricsHandler.NO_METRICS == _select_metrics_handler()
 
     @patch("datadog_lambda.metric.metrics_handler", MetricsHandler.EXTENSION)
     def test_lambda_metric_goes_to_extension_with_extension_handler(self):
@@ -187,13 +184,14 @@ class TestLambdaMetric(unittest.TestCase):
         )
 
 
-class TestFlushThreadStats(unittest.TestCase):
-    def setUp(self):
-        patcher = patch(
+class TestFlushThreadStats:
+    @pytest.fixture(autouse=True)
+    def mock_flush_distributions(self):
+        with patch(
             "datadog.threadstats.reporters.HttpReporter.flush_distributions"
-        )
-        self.mock_threadstats_flush_distributions = patcher.start()
-        self.addCleanup(patcher.stop)
+        ) as mock:
+            self.mock_threadstats_flush_distributions = mock
+            yield
 
     def test_retry_on_remote_disconnected(self):
         # Raise the RemoteDisconnected error
@@ -205,7 +203,7 @@ class TestFlushThreadStats(unittest.TestCase):
             "RemoteDisconnected('Remote end closed connection without response')",
         )
         lambda_stats.flush()
-        self.assertEqual(self.mock_threadstats_flush_distributions.call_count, 2)
+        assert self.mock_threadstats_flush_distributions.call_count == 2
 
     def test_flush_stats_with_tags(self):
         lambda_stats = ThreadStatsWriter(True)
@@ -221,9 +219,7 @@ class TestFlushThreadStats(unittest.TestCase):
             lambda_stats.flush(tags)
             mock_flush_distributions.assert_called_once()
             # Verify that after flush, constant_tags is reset to original
-            self.assertEqual(
-                lambda_stats.thread_stats.constant_tags, original_constant_tags
-            )
+            assert lambda_stats.thread_stats.constant_tags == original_constant_tags
 
     def test_flush_temp_constant_tags(self):
         lambda_stats = ThreadStatsWriter(flush_in_thread=True)
@@ -244,14 +240,12 @@ class TestFlushThreadStats(unittest.TestCase):
             expected_tags = original_constant_tags + flush_tags + ["metric:tag"]
 
             # Verify the tags on the metric
-            self.assertEqual(len(flushed_dists), 1)
+            assert len(flushed_dists) == 1
             metric = flushed_dists[0]
-            self.assertEqual(sorted(metric["tags"]), sorted(expected_tags))
+            assert sorted(metric["tags"]) == sorted(expected_tags)
 
             # Verify that constant_tags is reset after flush
-            self.assertEqual(
-                lambda_stats.thread_stats.constant_tags, original_constant_tags
-            )
+            assert lambda_stats.thread_stats.constant_tags == original_constant_tags
 
         # Repeat to ensure tags do not accumulate over multiple flushes
         new_flush_tags = ["flush:tag3"]
@@ -266,12 +260,10 @@ class TestFlushThreadStats(unittest.TestCase):
             # Expected tags for the new metric
             expected_tags = original_constant_tags + new_flush_tags + ["metric2:tag"]
 
-            self.assertEqual(len(flushed_dists), 1)
+            assert len(flushed_dists) == 1
             metric = flushed_dists[0]
-            self.assertEqual(sorted(metric["tags"]), sorted(expected_tags))
-            self.assertEqual(
-                lambda_stats.thread_stats.constant_tags, original_constant_tags
-            )
+            assert sorted(metric["tags"]) == sorted(expected_tags)
+            assert lambda_stats.thread_stats.constant_tags == original_constant_tags
 
 
 MOCK_FUNCTION_NAME = "myFunction"
@@ -286,9 +278,9 @@ MOCK_ENCRYPTED_API_KEY = "2222222222222222"
 EXPECTED_DECRYPTED_API_KEY = "1111111111111111"
 
 
-class TestDecryptKMSApiKey(unittest.TestCase):
-    def test_key_encrypted_with_encryption_context(self):
-        os.environ["AWS_LAMBDA_FUNCTION_NAME"] = MOCK_FUNCTION_NAME
+class TestDecryptKMSApiKey:
+    def test_key_encrypted_with_encryption_context(self, monkeypatch):
+        monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", MOCK_FUNCTION_NAME)
 
         class MockKMSClient:
             def decrypt(self, CiphertextBlob=None, EncryptionContext={}):
@@ -306,9 +298,7 @@ class TestDecryptKMSApiKey(unittest.TestCase):
         decrypted_key = decrypt_kms_api_key(
             mock_kms_client, MOCK_ENCRYPTED_API_KEY_BASE64
         )
-        self.assertEqual(decrypted_key, EXPECTED_DECRYPTED_API_KEY)
-
-        del os.environ["AWS_LAMBDA_FUNCTION_NAME"]
+        assert decrypted_key == EXPECTED_DECRYPTED_API_KEY
 
     def test_key_encrypted_without_encryption_context(self):
         class MockKMSClient:
@@ -324,18 +314,16 @@ class TestDecryptKMSApiKey(unittest.TestCase):
         decrypted_key = decrypt_kms_api_key(
             mock_kms_client, MOCK_ENCRYPTED_API_KEY_BASE64
         )
-        self.assertEqual(decrypted_key, EXPECTED_DECRYPTED_API_KEY)
+        assert decrypted_key == EXPECTED_DECRYPTED_API_KEY
 
 
-class TestBatchItemFailuresMetric(unittest.TestCase):
-    def setUp(self):
-        patcher = patch("datadog_lambda.metric.lambda_metric")
-        self.mock_lambda_metric = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        patcher = patch("datadog_lambda.config.Config.enhanced_metrics_enabled", True)
-        self.mock_enhanced_metrics_enabled = patcher.start()
-        self.addCleanup(patcher.stop)
+class TestBatchItemFailuresMetric:
+    @pytest.fixture(autouse=True)
+    def mock_lambda_metric_and_config(self):
+        with patch("datadog_lambda.metric.lambda_metric") as mock_lambda_metric:
+            with patch("datadog_lambda.config.Config.enhanced_metrics_enabled", True):
+                self.mock_lambda_metric = mock_lambda_metric
+                yield
 
     def test_submit_batch_item_failures_with_failures(self):
         response = {
@@ -345,7 +333,7 @@ class TestBatchItemFailuresMetric(unittest.TestCase):
                 {"itemIdentifier": "msg-3"},
             ]
         }
-        context = unittest.mock.Mock()
+        context = Mock()
 
         with patch("datadog_lambda.metric.get_enhanced_metrics_tags") as mock_get_tags:
             mock_get_tags.return_value = ["tag1:value1"]
@@ -361,7 +349,7 @@ class TestBatchItemFailuresMetric(unittest.TestCase):
 
     def test_submit_batch_item_failures_with_no_failures(self):
         response = {"batchItemFailures": []}
-        context = unittest.mock.Mock()
+        context = Mock()
 
         with patch("datadog_lambda.metric.get_enhanced_metrics_tags") as mock_get_tags:
             mock_get_tags.return_value = ["tag1:value1"]
@@ -376,19 +364,19 @@ class TestBatchItemFailuresMetric(unittest.TestCase):
 
     def test_submit_batch_item_failures_with_no_field(self):
         response = {"statusCode": 200}
-        context = unittest.mock.Mock()
+        context = Mock()
         submit_batch_item_failures_metric(response, context)
         self.mock_lambda_metric.assert_not_called()
 
     def test_submit_batch_item_failures_with_none_response(self):
         response = None
-        context = unittest.mock.Mock()
+        context = Mock()
         submit_batch_item_failures_metric(response, context)
         self.mock_lambda_metric.assert_not_called()
 
     def test_submit_batch_item_failures_with_non_list_value(self):
         response = {"batchItemFailures": "invalid"}
-        context = unittest.mock.Mock()
+        context = Mock()
         submit_batch_item_failures_metric(response, context)
         self.mock_lambda_metric.assert_not_called()
 
@@ -399,6 +387,6 @@ class TestBatchItemFailuresMetric(unittest.TestCase):
                 {"itemIdentifier": "msg-1"},
             ]
         }
-        context = unittest.mock.Mock()
+        context = Mock()
         submit_batch_item_failures_metric(response, context)
         self.mock_lambda_metric.assert_not_called()

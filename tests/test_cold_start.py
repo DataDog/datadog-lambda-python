@@ -1,9 +1,10 @@
-import os
 import time
 import unittest
 
 from sys import modules, meta_path
 from unittest.mock import MagicMock
+
+import pytest
 
 import datadog_lambda.cold_start as cold_start
 import datadog_lambda.wrapper as wrapper
@@ -12,29 +13,30 @@ from tests.utils import get_mock_context
 
 
 class TestColdStartTracingSetup(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def test_is_managed_instances_mode_when_set(self):
-        os.environ["AWS_LAMBDA_INITIALIZATION_TYPE"] = "lambda-managed-instances"
-        self.assertTrue(cold_start.is_managed_instances_mode())
-        # Clean up
-        if "AWS_LAMBDA_INITIALIZATION_TYPE" in os.environ:
-            del os.environ["AWS_LAMBDA_INITIALIZATION_TYPE"]
+        self.monkeypatch.setenv(
+            "AWS_LAMBDA_INITIALIZATION_TYPE", "lambda-managed-instances"
+        )
+        assert cold_start.is_managed_instances_mode()
 
     def test_is_not_managed_instances_mode_when_not_set(self):
-        if "AWS_LAMBDA_INITIALIZATION_TYPE" in os.environ:
-            del os.environ["AWS_LAMBDA_INITIALIZATION_TYPE"]
-        self.assertFalse(cold_start.is_managed_instances_mode())
+        self.monkeypatch.delenv("AWS_LAMBDA_INITIALIZATION_TYPE", raising=False)
+        assert not cold_start.is_managed_instances_mode()
 
     def test_is_not_managed_instances_mode_with_different_value(self):
-        os.environ["AWS_LAMBDA_INITIALIZATION_TYPE"] = "on-demand"
-        self.assertFalse(cold_start.is_managed_instances_mode())
-        # Clean up
-        if "AWS_LAMBDA_INITIALIZATION_TYPE" in os.environ:
-            del os.environ["AWS_LAMBDA_INITIALIZATION_TYPE"]
+        self.monkeypatch.setenv("AWS_LAMBDA_INITIALIZATION_TYPE", "on-demand")
+        assert not cold_start.is_managed_instances_mode()
 
     def test_initialize_cold_start_tracing_skips_in_managed_instances(self):
         # Set managed instances mode
-        os.environ["AWS_LAMBDA_INITIALIZATION_TYPE"] = "lambda-managed-instances"
-        os.environ["DD_COLD_START_TRACING"] = "true"
+        self.monkeypatch.setenv(
+            "AWS_LAMBDA_INITIALIZATION_TYPE", "lambda-managed-instances"
+        )
+        self.monkeypatch.setenv("DD_COLD_START_TRACING", "true")
         cold_start._cold_start = True
         cold_start._lambda_container_initialized = False
 
@@ -50,13 +52,7 @@ class TestColdStartTracingSetup(unittest.TestCase):
 
         # Verify no loaders were wrapped
         wrapped_loaders_after = len(cold_start.already_wrapped_loaders)
-        self.assertEqual(wrapped_loaders_before, wrapped_loaders_after)
-
-        # Clean up
-        if "AWS_LAMBDA_INITIALIZATION_TYPE" in os.environ:
-            del os.environ["AWS_LAMBDA_INITIALIZATION_TYPE"]
-        if "DD_COLD_START_TRACING" in os.environ:
-            del os.environ["DD_COLD_START_TRACING"]
+        assert wrapped_loaders_before == wrapped_loaders_after
 
     def test_proactive_init(self):
         cold_start._cold_start = True
@@ -64,13 +60,11 @@ class TestColdStartTracingSetup(unittest.TestCase):
         cold_start._lambda_container_initialized = False
         fifteen_seconds_ago = time.time_ns() - 15_000_000_000
         cold_start.set_cold_start(fifteen_seconds_ago)
-        self.assertTrue(cold_start.is_proactive_init())
-        self.assertTrue(cold_start.is_new_sandbox())
-        self.assertFalse(cold_start.is_cold_start())
-        self.assertEqual(
-            cold_start.get_proactive_init_tag(), "proactive_initialization:true"
-        )
-        self.assertEqual(cold_start.get_cold_start_tag(), "cold_start:false")
+        assert cold_start.is_proactive_init()
+        assert cold_start.is_new_sandbox()
+        assert not cold_start.is_cold_start()
+        assert cold_start.get_proactive_init_tag() == "proactive_initialization:true"
+        assert cold_start.get_cold_start_tag() == "cold_start:false"
 
     def test_cold_start(self):
         cold_start._cold_start = True
@@ -78,13 +72,11 @@ class TestColdStartTracingSetup(unittest.TestCase):
         cold_start._lambda_container_initialized = False
         one_second_ago = time.time_ns() - 1_000_000_000
         cold_start.set_cold_start(one_second_ago)
-        self.assertFalse(cold_start.is_proactive_init())
-        self.assertTrue(cold_start.is_new_sandbox())
-        self.assertTrue(cold_start.is_cold_start())
-        self.assertEqual(
-            cold_start.get_proactive_init_tag(), "proactive_initialization:false"
-        )
-        self.assertEqual(cold_start.get_cold_start_tag(), "cold_start:true")
+        assert not cold_start.is_proactive_init()
+        assert cold_start.is_new_sandbox()
+        assert cold_start.is_cold_start()
+        assert cold_start.get_proactive_init_tag() == "proactive_initialization:false"
+        assert cold_start.get_cold_start_tag() == "cold_start:true"
 
     def test_initialize_cold_start_tracing(self):
         cold_start._cold_start = True
@@ -97,9 +89,9 @@ class TestColdStartTracingSetup(unittest.TestCase):
                 del modules[module_name]
         import inspect  # import some package
 
-        self.assertTrue(inspect.ismodule(inspect))
-        self.assertEqual(len(cold_start.root_nodes), 1)
-        self.assertEqual(cold_start.root_nodes[0].module_name, "inspect")
+        assert inspect.ismodule(inspect)
+        assert len(cold_start.root_nodes) == 1
+        assert cold_start.root_nodes[0].module_name == "inspect"
 
     def test_bad_importer_find_spec_attribute_error(self):
         mock_importer = object()  # AttributeError when accessing find_spec
@@ -109,7 +101,7 @@ class TestColdStartTracingSetup(unittest.TestCase):
         meta_path.pop()
 
     def test_not_wrapping_case(self):
-        os.environ["DD_COLD_START_TRACING"] = "false"
+        self.monkeypatch.setenv("DD_COLD_START_TRACING", "false")
         mock_importer = MagicMock()
         mock_module_spec = MagicMock()
         mock_module_spec.name = "test_name"
@@ -123,9 +115,8 @@ class TestColdStartTracingSetup(unittest.TestCase):
         meta_path.append(mock_importer)
         cold_start._cold_start = True
         cold_start.initialize_cold_start_tracing()
-        self.assertFalse(mock_loader in cold_start.already_wrapped_loaders)
+        assert not (mock_loader in cold_start.already_wrapped_loaders)
         meta_path.pop()
-        os.environ["DD_COLD_START_TRACING"] = "true"
 
     def test_exec_module_failure_case(self):
         mock_importer = MagicMock()
@@ -150,12 +141,10 @@ class TestColdStartTracingSetup(unittest.TestCase):
         try:
             import dummy_module
         except Exception as e:
-            self.assertEqual(str(e), "Module failed to load")
+            assert str(e) == "Module failed to load"
         meta_path.pop(0)  # clean up first before checking test results
-        self.assertEqual(
-            len(cold_start.root_nodes), 1
-        )  # push_node should have pushed the node
-        self.assertEqual(cold_start.root_nodes[0].module_name, mock_module_spec.name)
+        assert len(cold_start.root_nodes) == 1  # push_node should have pushed the node
+        assert cold_start.root_nodes[0].module_name == mock_module_spec.name
 
 
 class TestColdStartTracer(unittest.TestCase):
@@ -195,14 +184,14 @@ class TestColdStartTracer(unittest.TestCase):
 
     def test_trace_empty_root_nodes(self):
         self.cold_start_tracer.trace([])
-        self.assertEqual(len(self.output_spans), 0)
+        assert len(self.output_spans) == 0
 
     def test_trace_one_root_node_no_children(self):
         node_0 = cold_start.ImportNode("node_0", None, self.first_node_start_time_ns)
         node_0.end_time_ns = self.first_node_start_time_ns + 4e6
         self.cold_start_tracer.trace([node_0])
         self.mock_activate.assert_called_once_with(self.mock_trace_ctx)
-        self.assertEqual(self.output_spans, ["node_0", "unittest_cold_start"])
+        assert self.output_spans == ["node_0", "unittest_cold_start"]
 
     def test_trace_one_root_node_with_children(self):
         node_0 = cold_start.ImportNode("node_0", None, self.first_node_start_time_ns)
@@ -220,12 +209,15 @@ class TestColdStartTracer(unittest.TestCase):
         node_1.children = [node_3]
         self.cold_start_tracer.trace(nodes)
         self.mock_activate.assert_called_with(self.mock_trace_ctx)
-        self.assertEqual(self.finish_call_count, 5)
-        self.assertEqual(self.mock_activate.call_count, 2)
-        self.assertEqual(
-            self.output_spans,
-            ["node_3", "node_1", "node_2", "node_0", "unittest_cold_start"],
-        )
+        assert self.finish_call_count == 5
+        assert self.mock_activate.call_count == 2
+        assert self.output_spans == [
+            "node_3",
+            "node_1",
+            "node_2",
+            "node_0",
+            "unittest_cold_start",
+        ]
 
     def test_trace_multiple_root_nodes(self):
         node_0 = cold_start.ImportNode("node_0", None, self.first_node_start_time_ns)
@@ -249,12 +241,16 @@ class TestColdStartTracer(unittest.TestCase):
         node_1.children = [node_4]
         self.cold_start_tracer.trace(nodes)
         self.mock_activate.assert_called_with(self.mock_trace_ctx)
-        self.assertEqual(self.finish_call_count, 6)
-        self.assertEqual(self.mock_activate.call_count, 3)
-        self.assertEqual(
-            self.output_spans,
-            ["node_4", "node_1", "node_2", "node_3", "node_0", "unittest_cold_start"],
-        )
+        assert self.finish_call_count == 6
+        assert self.mock_activate.call_count == 3
+        assert self.output_spans == [
+            "node_4",
+            "node_1",
+            "node_2",
+            "node_3",
+            "node_0",
+            "unittest_cold_start",
+        ]
 
     def test_trace_min_duration(self):
         node_0 = cold_start.ImportNode("node_0", None, self.first_node_start_time_ns)
@@ -265,7 +261,7 @@ class TestColdStartTracer(unittest.TestCase):
         )
         self.cold_start_tracer.trace([node_0])
         self.mock_activate.assert_called_once_with(self.mock_trace_ctx)
-        self.assertEqual(self.output_spans, ["unittest_cold_start"])
+        assert self.output_spans == ["unittest_cold_start"]
 
     def test_trace_ignore_libs(self):
         node_0 = cold_start.ImportNode("node_0", None, self.first_node_start_time_ns)
@@ -284,7 +280,7 @@ class TestColdStartTracer(unittest.TestCase):
         node_0.children = [node_2]
         self.cold_start_tracer.trace(nodes)
         self.mock_activate.assert_called_once_with(self.mock_trace_ctx)
-        self.assertEqual(self.output_spans, ["node_0", "unittest_cold_start"])
+        assert self.output_spans == ["node_0", "unittest_cold_start"]
 
 
 def test_lazy_loaded_package_imports(monkeypatch):

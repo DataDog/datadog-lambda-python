@@ -41,29 +41,28 @@ REDACTED_HEADERS = ("dd-api-key", "x-dd-api-key", "authorization")
 TRACE_PATHS = ("/v0.4/traces", "/v0.5/traces")
 
 # Returned by GET /info, which ddtrace uses to discover what the agent supports.
-# The endpoints the Datadog Extension advertises (bottlecap's trace_agent.rs),
-# so the library picks the same transports as in production: LLM Observability,
-# for example, sends through the EVP proxy only if /info lists it.
-INFO = {
-    "version": "0.0.0-fake-agent",
-    "endpoints": list(TRACE_PATHS)
-    + [
-        "/v0.6/stats",
-        "/v0.1/pipeline_stats",
-        "/profiling/v1/input",
-        "/info",
-        "/evp_proxy/v2/api/intake/llm-obs/v1/eval-metric",
-        "/evp_proxy/v2/api/intake/llm-obs/v2/eval-metric",
-        "/evp_proxy/v2/api/v2/llmobs",
-        "/evp_proxy/v2/",
-        "/evp_proxy/v2/api/v2/flagevaluation",
-        "/evp_proxy/v2/api/v2/exposures",
-        "/debugger/v1/input",
-        "/debugger/v2/input",
-        "/debugger/v1/diagnostics",
-    ],
-    "client_drop_p0s": False,
-}
+# scripts/run_integration_tests.sh writes info.json from the real Datadog
+# Extension before deploying. There is no fallback: a made-up response would let
+# the product tests pass against endpoints the extension doesn't serve.
+INFO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "info.json")
+
+
+def _load_info(path=INFO_PATH):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise RuntimeError(
+            "%s is missing. scripts/run_integration_tests.sh writes it from the "
+            "Datadog Extension's /info before deploying." % path
+        )
+
+
+def _is_supported_path(path, info):
+    # Exact matches only, as in the extension: it lists /evp_proxy/v2/ so the
+    # library discovers the EVP proxy, but serves only the specific EVP paths
+    # it lists and returns 404 for any other path under it.
+    return path.rstrip("/") == "/info" or path in info.get("endpoints", ())
 
 
 class Recorder(object):
@@ -95,7 +94,7 @@ class Recorder(object):
             self._out.flush()
 
 
-def _make_handler(recorder, before_request):
+def _make_handler(recorder, info, before_request):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -134,22 +133,31 @@ def _make_handler(recorder, before_request):
                 for k, v in self.headers.items()
                 if k.lower() not in REDACTED_HEADERS
             }
+            supported = _is_supported_path(path, info)
             fields = {"method": self.command, "path": path, "headers": headers}
             if truncated:
                 fields["truncated"] = True
+            if not supported:
+                fields["status"] = 404
             recorder.record("http", fields, body)
             if truncated:
                 # The client is gone; nothing to respond to.
                 self.close_connection = True
                 return
-            if path.rstrip("/") == "/info":
-                payload = INFO
+            if not supported:
+                status = 404
+                payload = {"error": "unsupported endpoint"}
+            elif path.rstrip("/") == "/info":
+                status = 200
+                payload = info
             elif path in TRACE_PATHS:
+                status = 200
                 payload = {"rate_by_service": {"service:,env:": 1}}
             else:
+                status = 200
                 payload = {}
             payload = json.dumps(payload).encode()
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -164,8 +172,9 @@ def _make_handler(recorder, before_request):
     return Handler
 
 
-def serve_http(port, recorder, host="127.0.0.1", before_request=lambda: None):
-    server = ThreadingHTTPServer((host, port), _make_handler(recorder, before_request))
+def serve_http(port, recorder, info, host="127.0.0.1", before_request=lambda: None):
+    handler = _make_handler(recorder, info, before_request)
+    server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -202,10 +211,11 @@ def _extensions_api(path, data=None, headers=None):
 
 
 def main():
+    info = _load_info()
     recorder = Recorder()
     # Listen before registering, so everything is up before the first invocation.
     dogstatsd = DogStatsD(DOGSTATSD_PORT, recorder)
-    serve_http(TRACE_AGENT_PORT, recorder, before_request=dogstatsd.drain)
+    serve_http(TRACE_AGENT_PORT, recorder, info, before_request=dogstatsd.drain)
     with _extensions_api(
         "register",
         data=json.dumps({"events": ["INVOKE", "SHUTDOWN"]}).encode(),

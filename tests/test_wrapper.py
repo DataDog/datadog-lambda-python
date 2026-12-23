@@ -13,7 +13,7 @@ import datadog_lambda.wrapper as wrapper
 import datadog_lambda.xray as xray
 
 from datadog_lambda.config import config
-from datadog_lambda.metric import lambda_metric
+from datadog_lambda.metric import MetricsHandler, lambda_metric
 from datadog_lambda.thread_stats_writer import ThreadStatsWriter
 from ddtrace.trace import Span, tracer
 
@@ -24,6 +24,10 @@ MAX_UINT_64BITS = (1 << 64) - 1
 
 
 class TestDatadogLambdaWrapper(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
         # Force @datadog_lambda_wrapper to always create a real
         # (not no-op) wrapper.
@@ -114,9 +118,11 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
         self.mock_set_correlation_ids.assert_called()
         self.mock_inject_correlation_ids.assert_called()
 
+    # metrics_handler is chosen at import time from DD_FLUSH_TO_LOG, so setting
+    # the env var here alone would leave metrics buffered in ThreadStats.
+    @patch("datadog_lambda.metric.metrics_handler", MetricsHandler.FORWARDER)
     def test_datadog_lambda_wrapper_flush_to_log(self):
-        self.addCleanup(os.environ.pop, "DD_FLUSH_TO_LOG", None)
-        os.environ["DD_FLUSH_TO_LOG"] = "True"
+        self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -126,6 +132,9 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
         lambda_handler(lambda_event, get_mock_context())
 
         self.mock_threadstats_flush_distributions.assert_not_called()
+        self.mock_write_metric_point_to_stdout.assert_any_call(
+            "test.metric", 100, timestamp=None, tags=ANY
+        )
 
     def test_datadog_lambda_wrapper_flush_in_thread(self):
         # force ThreadStats to flush in thread
@@ -142,14 +151,14 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
             time.sleep(11)
             # assert flushing in the thread
             # TODO(astuyve) flaky test here, sometimes this is zero
-            self.assertEqual(self.mock_threadstats_flush_distributions.call_count, 1)
+            assert self.mock_threadstats_flush_distributions.call_count == 1
             lambda_metric("test.metric", 200)
 
         lambda_event = {}
         lambda_handler(lambda_event, get_mock_context())
 
         # assert another flushing in the end
-        self.assertEqual(self.mock_threadstats_flush_distributions.call_count, 2)
+        assert self.mock_threadstats_flush_distributions.call_count == 2
 
         # reset ThreadStats
         metric_module.lambda_stats.stop()
@@ -169,14 +178,14 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
             lambda_metric("test.metric", 100)
             time.sleep(11)
             # assert no flushing in the thread
-            self.assertEqual(self.mock_threadstats_flush_distributions.call_count, 0)
+            assert self.mock_threadstats_flush_distributions.call_count == 0
             lambda_metric("test.metric", 200)
 
         lambda_event = {}
         lambda_handler(lambda_event, get_mock_context())
 
         # assert flushing in the end
-        self.assertEqual(self.mock_threadstats_flush_distributions.call_count, 1)
+        assert self.mock_threadstats_flush_distributions.call_count == 1
 
         # reset ThreadStats
         metric_module.lambda_stats.stop()
@@ -184,8 +193,7 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
     @patch("datadog_lambda.config.Config.trace_enabled", False)
     def test_datadog_lambda_wrapper_inject_correlation_ids(self):
-        self.addCleanup(os.environ.pop, "DD_LOGS_INJECTION", None)
-        os.environ["DD_LOGS_INJECTION"] = "True"
+        self.monkeypatch.setenv("DD_LOGS_INJECTION", "True")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -233,7 +241,7 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
         lambda_event = {}
 
-        with self.assertRaises(RuntimeError):
+        with pytest.raises(RuntimeError):
             lambda_handler(lambda_event, get_mock_context())
 
         self.mock_write_metric_point_to_stdout.assert_has_calls(
@@ -456,7 +464,7 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
         lambda_event = {}
 
-        with self.assertRaises(RuntimeError):
+        with pytest.raises(RuntimeError):
             lambda_handler(lambda_event, get_mock_context())
 
         self.mock_write_metric_point_to_stdout.assert_not_called()
@@ -484,24 +492,22 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
     def test_dd_requests_service_name_default(self):
         # TODO(astuyve) this is now set by CI, so we need to null it out for this case
-        self.addCleanup(os.environ.pop, "DD_SERVICE", None)
-        os.environ["DD_SERVICE"] = "aws.lambda"
+        self.monkeypatch.setenv("DD_SERVICE", "aws.lambda")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
             pass
 
-        self.assertEqual(os.environ.get("DD_REQUESTS_SERVICE_NAME"), "aws.lambda")
+        assert os.environ.get("DD_REQUESTS_SERVICE_NAME") == "aws.lambda"
 
     def test_dd_requests_service_name_set(self):
-        self.addCleanup(os.environ.pop, "DD_SERVICE", None)
-        os.environ["DD_SERVICE"] = "myAwesomeService"
+        self.monkeypatch.setenv("DD_SERVICE", "myAwesomeService")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
             pass
 
-        self.assertEqual(os.environ.get("DD_REQUESTS_SERVICE_NAME"), "myAwesomeService")
+        assert os.environ.get("DD_REQUESTS_SERVICE_NAME") == "myAwesomeService"
 
     @patch("datadog_lambda.config.Config.make_inferred_span", False)
     def test_encode_authorizer_span(self):
@@ -532,14 +538,14 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
         lambda_handler.inferred_span = test_span
         result = lambda_handler(lambda_event, lambda_context)
         raw_inject_data = result["context"]["_datadog"]
-        self.assertIsInstance(raw_inject_data, str)
+        assert isinstance(raw_inject_data, str)
         inject_data = json.loads(base64.b64decode(raw_inject_data))
-        self.assertEqual(inject_data[TraceHeader.PARENT_ID], str(trace_ctx.span_id))
-        self.assertEqual(
-            inject_data[TraceHeader.TRACE_ID], str(MAX_UINT_64BITS & trace_ctx.trace_id)
+        assert inject_data[TraceHeader.PARENT_ID] == str(trace_ctx.span_id)
+        assert inject_data[TraceHeader.TRACE_ID] == str(
+            MAX_UINT_64BITS & trace_ctx.trace_id
         )
-        self.assertEqual(inject_data[TraceHeader.SAMPLING_PRIORITY], "1")
-        self.assertEqual(result["context"]["scope"], "still here")
+        assert inject_data[TraceHeader.SAMPLING_PRIORITY] == "1"
+        assert result["context"]["scope"] == "still here"
 
     @patch("traceback.print_exc")
     def test_different_return_type_no_error(self, MockPrintExc):
@@ -552,8 +558,8 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
                 return test_result
 
             result = return_type_test({}, mock_context)
-            self.assertEqual(result, test_result)
-            self.assertFalse(MockPrintExc.called)
+            assert result == test_result
+            assert not MockPrintExc.called
 
 
 class TestLambdaWrapperWithTraceContext(unittest.TestCase):
@@ -603,27 +609,24 @@ class TestLambdaWrapperWithTraceContext(unittest.TestCase):
         result = wrapped_handler(event, context)
         aws_lambda_span = wrapped_handler.span
 
-        self.assertIsNotNone(result)
-        self.assertEqual(result.trace_id, event_trace_id)
-        self.assertEqual(result.span_id, aws_lambda_span.span_id)
-        self.assertEqual(result.sampling_priority, 1)
+        assert result is not None
+        assert result.trace_id == event_trace_id
+        assert result.span_id == aws_lambda_span.span_id
+        assert result.sampling_priority == 1
         mock_send.assert_called_once()
         (raw_payload,), _ = mock_send.call_args
         payload = json.loads(raw_payload[33:])  # strip formatting prefix
-        self.assertEqual(self.xray_root, payload["trace_id"])
-        self.assertEqual(self.xray_parent, payload["parent_id"])
-        self.assertDictEqual(
-            {
-                "datadog": {
-                    "trace": {
-                        "trace-id": str(event_trace_id),
-                        "parent-id": str(event_parent_id),
-                        "sampling-priority": "1",
-                    },
+        assert self.xray_root == payload["trace_id"]
+        assert self.xray_parent == payload["parent_id"]
+        assert {
+            "datadog": {
+                "trace": {
+                    "trace-id": str(event_trace_id),
+                    "parent-id": str(event_parent_id),
+                    "sampling-priority": "1",
                 },
             },
-            payload["metadata"],
-        )
+        } == payload["metadata"]
 
 
 class TestLambdaWrapperFlushExtension(unittest.TestCase):
@@ -644,7 +647,7 @@ class TestLambdaWrapperFlushExtension(unittest.TestCase):
 
         lambda_handler(lambda_event, lambda_context)
 
-        self.assertEqual(len(flushes), 1)
+        assert len(flushes) == 1
 
     @patch("datadog_lambda.config.Config.local_test", False)
     @patch("datadog_lambda.wrapper.should_use_extension", True)
@@ -663,18 +666,20 @@ class TestLambdaWrapperFlushExtension(unittest.TestCase):
 
         lambda_handler(lambda_event, lambda_context)
 
-        self.assertEqual(len(flushes), 0)
+        assert len(flushes) == 0
 
 
 class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
-        os.environ["DD_APPSEC_ENABLED"] = "true"
-        os.environ["DD_TRACE_ENABLED"] = "true"
+        self.monkeypatch.setenv("DD_APPSEC_ENABLED", "true")
+        self.monkeypatch.setenv("DD_TRACE_ENABLED", "true")
 
         importlib.reload(wrapper)
 
-        self.addCleanup(os.environ.pop, "DD_APPSEC_ENABLED", None)
-        self.addCleanup(os.environ.pop, "DD_TRACE_ENABLED", None)
         self.addCleanup(lambda: importlib.reload(wrapper))
 
         patcher = patch("datadog_lambda.wrapper.asm_set_context")
@@ -713,7 +718,7 @@ class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
         lambda_handler = wrapper.datadog_lambda_wrapper(mock_handler)
 
         response = lambda_handler(self.api_gateway_request, get_mock_context())
-        self.assertEqual(response, self.fake_blocking_response)
+        assert response == self.fake_blocking_response
 
         mock_handler.assert_not_called()
 
@@ -738,7 +743,7 @@ class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
         lambda_handler = wrapper.datadog_lambda_wrapper(lambda_handler)
 
         response = lambda_handler(self.api_gateway_request, get_mock_context())
-        self.assertEqual(response, self.fake_blocking_response)
+        assert response == self.fake_blocking_response
 
         self.mock_asm_set_context.assert_called_once()
         self.mock_asm_start_request.assert_called_once()
@@ -761,7 +766,7 @@ class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
         lambda_handler = wrapper.datadog_lambda_wrapper(lambda_handler)
 
         response = lambda_handler(self.api_gateway_request, get_mock_context())
-        self.assertEqual(response, self.fake_blocking_response)
+        assert response == self.fake_blocking_response
 
         self.mock_asm_set_context.assert_called_once()
         self.mock_asm_start_request.assert_called_once()
@@ -783,12 +788,11 @@ class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
 
         lambda_handler = wrapper.datadog_lambda_wrapper(lambda_handler)
 
-        with self.assertRaises(HandlerError):
+        with pytest.raises(HandlerError):
             lambda_handler(self.api_gateway_request, get_mock_context())
 
     def test_no_blocking_appsec_disabled(self):
-        self.addCleanup(os.environ.pop, "DD_APPSEC_ENABLED", None)
-        os.environ["DD_APPSEC_ENABLED"] = "false"
+        self.monkeypatch.setenv("DD_APPSEC_ENABLED", "false")
 
         importlib.reload(wrapper)
 
@@ -805,7 +809,7 @@ class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
         lambda_handler = wrapper.datadog_lambda_wrapper(lambda_handler)
 
         response = lambda_handler(self.api_gateway_request, get_mock_context())
-        self.assertEqual(response, expected_response)
+        assert response == expected_response
 
         self.mock_get_asm_blocking_response.assert_not_called()
         self.mock_asm_set_context.assert_not_called()
@@ -899,15 +903,24 @@ def test_profiling_enabled(monkeypatch):
 
 
 @patch("datadog_lambda.config.Config.llmobs_enabled", True)
-def test_llmobs_enabled(monkeypatch):
+def test_llmobs_enabled(monkeypatch, request):
     importlib.reload(wrapper)
+
+    # LLMObs.enable() is real here and changes global tracer state (it adds
+    # LLMObs tags to propagated headers). It succeeds when DD_SERVICE and
+    # DD_API_KEY are set, as in CI, so always turn it back off.
+    request.addfinalizer(wrapper.LLMObs.disable)
 
     original_LLMObs_enable = wrapper.LLMObs.enable
     LLMObs_enable_calls = []
 
     def LLMObs_enable(*args, **kwargs):
         LLMObs_enable_calls.append((args, kwargs))
-        return original_LLMObs_enable(*args, **kwargs)
+        # Skip patching integrations (requests, urllib3, ...): LLMObs.disable()
+        # doesn't unpatch them, so later tests would send real trace headers.
+        return original_LLMObs_enable(
+            *args, **{**kwargs, "integrations_enabled": False}
+        )
 
     original_LLMObs_flush = wrapper.LLMObs.flush
     LLMObs_flush_calls = []
@@ -1048,17 +1061,17 @@ class TestAlbInferredSpanWrapper(unittest.TestCase):
         inferred = lambda_handler.inferred_span
         execution = lambda_handler.span
 
-        self.assertIsNotNone(inferred)
-        self.assertEqual(inferred.name, "aws.alb")
-        self.assertEqual(inferred.get_tag("operation_name"), "aws.alb")
-        self.assertEqual(inferred.get_tag("http.method"), "GET")
-        self.assertEqual(
-            inferred.get_tag("http.url"),
-            "http://lambda-alb-123578498.us-east-2.elb.amazonaws.com/lambda",
+        assert inferred is not None
+        assert inferred.name == "aws.alb"
+        assert inferred.get_tag("operation_name") == "aws.alb"
+        assert inferred.get_tag("http.method") == "GET"
+        assert (
+            inferred.get_tag("http.url")
+            == "http://lambda-alb-123578498.us-east-2.elb.amazonaws.com/lambda"
         )
-        self.assertEqual(inferred.get_tag("http.status_code"), "200")
-        self.assertEqual(inferred.get_tag("http.route"), "/lambda")
-        self.assertEqual(execution.parent_id, inferred.span_id)
+        assert inferred.get_tag("http.status_code") == "200"
+        assert inferred.get_tag("http.route") == "/lambda"
+        assert execution.parent_id == inferred.span_id
 
     @patch("datadog_lambda.config.Config.trace_enabled", True)
     @patch("datadog_lambda.config.Config.make_inferred_span", True)
@@ -1072,10 +1085,10 @@ class TestAlbInferredSpanWrapper(unittest.TestCase):
 
         inferred = lambda_handler.inferred_span
 
-        self.assertEqual(inferred.get_tag("peer.service"), "alb-demo-downstream")
-        self.assertEqual(
-            inferred.get_tag("dd_resource_key"),
-            "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/lambda-xyz/123abc",
+        assert inferred.get_tag("peer.service") == "alb-demo-downstream"
+        assert (
+            inferred.get_tag("dd_resource_key")
+            == "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/lambda-xyz/123abc"
         )
 
     @patch("datadog_lambda.config.Config.trace_enabled", True)
@@ -1087,8 +1100,8 @@ class TestAlbInferredSpanWrapper(unittest.TestCase):
 
         lambda_handler(self.alb_event, get_mock_context())
 
-        self.assertIsNone(lambda_handler.inferred_span)
-        self.assertIsNotNone(lambda_handler.span)
+        assert lambda_handler.inferred_span is None
+        assert lambda_handler.span is not None
 
     @patch("datadog_lambda.config.Config.trace_enabled", True)
     @patch("datadog_lambda.config.Config.make_inferred_span", True)
@@ -1101,10 +1114,10 @@ class TestAlbInferredSpanWrapper(unittest.TestCase):
 
         inferred = lambda_handler.inferred_span
 
-        self.assertIsNotNone(inferred)
+        assert inferred is not None
         # Fixture carries x-datadog-trace-id=12345, x-datadog-parent-id=67890
-        self.assertEqual(inferred.trace_id, 12345)
-        self.assertEqual(inferred.parent_id, 67890)
+        assert inferred.trace_id == 12345
+        assert inferred.parent_id == 67890
 
     @patch("datadog_lambda.config.Config.trace_enabled", True)
     @patch("datadog_lambda.config.Config.make_inferred_span", True)
@@ -1118,9 +1131,9 @@ class TestAlbInferredSpanWrapper(unittest.TestCase):
         inferred = lambda_handler.inferred_span
         execution = lambda_handler.span
 
-        self.assertEqual(inferred.get_tag("http.status_code"), "502")
-        self.assertEqual(execution.get_tag("http.status_code"), "502")
-        self.assertEqual(execution.error, 1)
+        assert inferred.get_tag("http.status_code") == "502"
+        assert execution.get_tag("http.status_code") == "502"
+        assert execution.error == 1
 
     @patch("datadog_lambda.config.Config.trace_enabled", True)
     @patch("datadog_lambda.config.Config.make_inferred_span", True)
@@ -1139,13 +1152,13 @@ class TestAlbInferredSpanWrapper(unittest.TestCase):
         inferred = lambda_handler.inferred_span
         execution = lambda_handler.span
 
-        self.assertIsNotNone(inferred)
-        self.assertEqual(inferred.name, "aws.alb")
-        self.assertEqual(inferred.get_tag("http.method"), "GET")
-        self.assertEqual(
-            inferred.get_tag("http.url"),
-            "http://lambda-alb-123578498.us-east-2.elb.amazonaws.com/lambda",
+        assert inferred is not None
+        assert inferred.name == "aws.alb"
+        assert inferred.get_tag("http.method") == "GET"
+        assert (
+            inferred.get_tag("http.url")
+            == "http://lambda-alb-123578498.us-east-2.elb.amazonaws.com/lambda"
         )
-        self.assertEqual(inferred.get_tag("http.status_code"), "200")
-        self.assertEqual(inferred.get_tag("http.route"), "/lambda")
-        self.assertEqual(execution.parent_id, inferred.span_id)
+        assert inferred.get_tag("http.status_code") == "200"
+        assert inferred.get_tag("http.route") == "/lambda"
+        assert execution.parent_id == inferred.span_id
