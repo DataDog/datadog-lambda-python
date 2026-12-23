@@ -7,8 +7,10 @@ ddtrace's Bedrock integration, and with the SDK when the call fails. The tests
 check the LLM Observability spans and evaluations the library sends through the
 extension, and that the spans belong to the invocation's trace.
 
-The failing invocation runs last: its data arrives only if the library flushes
-before Lambda freezes the sandbox, even when the handler raises.
+Each invocation's data must reach the extension before the next invocation,
+so it isn't only sent when Lambda thaws the sandbox again. The failing
+invocation runs last: its data arrives only if the library flushes before Lambda
+freezes the sandbox, even when the handler raises.
 
 ddtrace 3.x and 4.x send the spans differently (see llmobs_events.py)."""
 
@@ -65,12 +67,16 @@ def _children(run, parent):
     ]
 
 
+def _is_bedrock_span(span):
+    messages = span.meta.get("input", {}).get("messages", [])
+    return span.kind == "llm" and [m.get("content") for m in messages] == [
+        _prompt("bedrock")
+    ]
+
+
 def _bedrock_span(run):
     for span in llmobs_events.all_spans(run.records):
-        messages = span.meta.get("input", {}).get("messages", [])
-        if span.kind == "llm" and [m.get("content") for m in messages] == [
-            _prompt("bedrock")
-        ]:
+        if _is_bedrock_span(span):
             return span
     raise AssertionError("no LLM span for the Bedrock call")
 
@@ -81,6 +87,27 @@ def _evaluations_for(run, span):
         for e in llmobs_events.all_evaluations(run.records)
         if e["join_on"]["span"]["span_id"] == span.span_id
     ]
+
+
+def _delivered(label):
+    """Whether the records hold the invocation's LLM Observability data."""
+
+    def delivered(records):
+        spans = llmobs_events.all_spans(records)
+        if label == "bedrock":
+            return any(_is_bedrock_span(s) for s in spans)
+        evaluated = {
+            e["join_on"]["span"]["span_id"]
+            for e in llmobs_events.all_evaluations(records)
+        }
+        return any(
+            s.kind == "workflow"
+            and _input_value(s) == _prompt(label)
+            and s.span_id in evaluated
+            for s in spans
+        )
+
+    return delivered
 
 
 def _lambda_trace(run, label):
@@ -118,20 +145,19 @@ def run(settings):
             e["join_on"]["span"]["span_id"]
             for e in llmobs_events.all_evaluations(records)
         }
-        bedrock = any(
-            s.kind == "llm"
-            and [m.get("content") for m in s.meta.get("input", {}).get("messages", [])]
-            == [_prompt("bedrock")]
-            for s in spans
-        )
-        return bedrock and all(
+        return any(_is_bedrock_span(s) for s in spans) and all(
             workflows[_prompt(label)].span_id in child_parents
             and workflows[_prompt(label)].span_id in eval_spans
             for label in WORKFLOW_LABELS
         )
 
     return run_function(
-        settings, FUNCTION_KEY, EVENTS, ready, expected_errors={"error"}
+        settings,
+        FUNCTION_KEY,
+        EVENTS,
+        ready,
+        expected_errors={"error"},
+        wait_after={label: _delivered(label) for label in EVENTS if label != "error"},
     )
 
 
@@ -237,6 +263,7 @@ def test_flushed_when_handler_raises(run):
     # extension only if the library flushes when the handler raises.
     workflow = _workflow_span(run, "error")
     [evaluation] = _evaluations_for(run, workflow)
+    assert evaluation["join_on"]["span"]["trace_id"] == workflow.trace_id
     assert evaluation["label"] == ERROR_EVAL_LABEL
     assert evaluation["categorical_value"] == "failed"
 

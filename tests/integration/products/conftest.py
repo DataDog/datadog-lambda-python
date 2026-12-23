@@ -17,7 +17,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Collection, Dict, List
+from typing import Any, Callable, Collection, Dict, List, Mapping, Optional
 
 import pytest
 
@@ -84,13 +84,18 @@ def run_function(
     events: Dict[str, Any],
     ready: Callable[[List[agent_log.Record], Dict[str, aws.Invocation]], bool],
     expected_errors: Collection[str] = (),
+    wait_after: Optional[Mapping[str, Callable[[List[agent_log.Record]], bool]]] = None,
 ) -> FunctionRun:
     """Invoke a fake agent function once per event (by label), then wait until
     its logs hold a REPORT line for every invocation and
     `ready(records, invocations)` is true. Invocations must succeed, except
-    those labelled in expected_errors, which must fail."""
-    unknown = set(expected_errors) - set(events)
-    assert not unknown, "expected_errors not in events: %r" % (sorted(unknown),)
+    those labelled in expected_errors, which must fail. After invoking an event
+    labelled in wait_after, wait until `wait_after[label](records)` is true
+    before invoking the next: what it checks for must arrive before Lambda
+    freezes the sandbox."""
+    wait_after = wait_after or {}
+    unknown = (set(expected_errors) | set(wait_after)) - set(events)
+    assert not unknown, "labels not in events: %r" % (sorted(unknown),)
     function_name = settings.function_name(key)
     # Only read logs from this run, with a margin for clock skew.
     start_ms = int((time.time() - LOG_CLOCK_SKEW_S) * 1000)
@@ -112,6 +117,17 @@ def run_function(
                 inv.response,
             )
         invocations[label] = inv
+        if label in wait_after:
+
+            def arrived():
+                lines = aws.read_log_lines(settings.region, function_name, start_ms)
+                return wait_after[label](agent_log.parse_records(lines))
+
+            if not aws.poll(arrived, LOGS_TIMEOUT_S):
+                pytest.fail(
+                    "Timed out after %ss waiting for what %s with %s sent, "
+                    "before invoking it again" % (LOGS_TIMEOUT_S, function_name, label)
+                )
 
     state = {"lines": [], "records": [], "reported": False}
 
