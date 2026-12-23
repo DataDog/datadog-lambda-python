@@ -125,3 +125,15 @@ functions:
       DD_APPSEC_ENABLED: true
       DD_APPSEC_RULES: /var/task/appsec_custom_rules.json
       DD_APPSEC_WAF_TIMEOUT: 1000
+
+  # llmobs: LLM Observability, enabled and flushed by the library, sending
+  # through the extension
+  llmobs_python:
+    name: integration-tests-python-${sls:stage}-llmobs_${env:RUNTIME}
+    handler: llmobs.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_LLMOBS_ENABLED: true
+      DD_LLMOBS_ML_APP: integration-tests

@@ -17,7 +17,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Collection, Dict, List, Mapping, Optional
 
 import pytest
 
@@ -78,27 +78,70 @@ class FunctionRun:
     records: List[agent_log.Record]
 
 
+def _seen(records: List[agent_log.Record]) -> List[str]:
+    """The kinds and paths of the records, for timeout messages."""
+    return sorted(
+        {
+            "%s %s%s"
+            % (r.kind, r.path, " (404)" if r.fields.get("status") == 404 else "")
+            for r in records
+        }
+    )
+
+
 def run_function(
     settings: Settings,
     key: str,
     events: Dict[str, Any],
     ready: Callable[[List[agent_log.Record], Dict[str, aws.Invocation]], bool],
+    expected_errors: Collection[str] = (),
+    wait_after: Optional[Mapping[str, Callable[[List[agent_log.Record]], bool]]] = None,
 ) -> FunctionRun:
     """Invoke a fake agent function once per event (by label), then wait until
     its logs hold a REPORT line for every invocation and
-    `ready(records, invocations)` is true."""
+    `ready(records, invocations)` is true. Invocations must succeed, except
+    those labelled in expected_errors, which must fail. After invoking an event
+    labelled in wait_after, wait until `wait_after[label](records)` is true
+    before invoking the next: what it checks for must arrive before Lambda
+    freezes the sandbox."""
+    wait_after = wait_after or {}
+    unknown = (set(expected_errors) | set(wait_after)) - set(events)
+    assert not unknown, "labels not in events: %r" % (sorted(unknown),)
     function_name = settings.function_name(key)
     # Only read logs from this run, with a margin for clock skew.
     start_ms = int((time.time() - LOG_CLOCK_SKEW_S) * 1000)
     invocations = {}
     for label, event in events.items():
         inv = aws.invoke(settings.region, function_name, event)
-        assert inv.function_error is None, "%s with %s failed: %r" % (
-            function_name,
-            label,
-            inv.response,
-        )
+        if label in expected_errors:
+            assert (
+                inv.function_error is not None
+            ), "%s with %s unexpectedly succeeded: %r" % (
+                function_name,
+                label,
+                inv.response,
+            )
+        else:
+            assert inv.function_error is None, "%s with %s failed: %r" % (
+                function_name,
+                label,
+                inv.response,
+            )
         invocations[label] = inv
+        if label in wait_after:
+            seen = []
+
+            def arrived():
+                lines = aws.read_log_lines(settings.region, function_name, start_ms)
+                seen[:] = agent_log.parse_records(lines)
+                return wait_after[label](seen)
+
+            if not aws.poll(arrived, LOGS_TIMEOUT_S):
+                pytest.fail(
+                    "Timed out after %ss waiting for what %s with %s sent, "
+                    "before invoking it again (fake agent records seen=%r)"
+                    % (LOGS_TIMEOUT_S, function_name, label, _seen(seen))
+                )
 
     state = {"lines": [], "records": [], "reported": False}
 
@@ -113,13 +156,6 @@ def run_function(
         return reported and ready(records, invocations)
 
     if not aws.poll(check, LOGS_TIMEOUT_S):
-        seen = sorted(
-            {
-                "%s %s%s"
-                % (r.kind, r.path, " (404)" if r.fields.get("status") == 404 else "")
-                for r in state["records"]
-            }
-        )
         pytest.fail(
             "Timed out after %ss waiting for %s "
             "(log_lines=%d, reported=%s, fake agent records seen=%r)"
@@ -128,7 +164,7 @@ def run_function(
                 function_name,
                 len(state["lines"]),
                 state["reported"],
-                seen,
+                _seen(state["records"]),
             )
         )
     return FunctionRun(
