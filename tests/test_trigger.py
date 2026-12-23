@@ -1,4 +1,3 @@
-import unittest
 import json
 
 from unittest.mock import MagicMock
@@ -19,7 +18,7 @@ event_samples = "tests/event_samples/"
 function_arn = "arn:aws:lambda:us-west-1:123457598159:function:python-layer-test"
 
 
-class TestGetEventSourceAndARN(unittest.TestCase):
+class TestGetEventSourceAndARN:
     def test_event_source_api_gateway(self):
         event_sample_source = "api-gateway"
         test_file = event_samples + event_sample_source + ".json"
@@ -305,7 +304,7 @@ class TestGetEventSourceAndARN(unittest.TestCase):
         assert event_source.to_string() == "unknown"
 
 
-class GetTriggerTags(unittest.TestCase):
+class TestGetTriggerTags:
     def test_extract_trigger_tags_api_gateway(self):
         event_sample_source = "api-gateway"
         test_file = event_samples + event_sample_source + ".json"
@@ -626,7 +625,7 @@ class GetTriggerTags(unittest.TestCase):
         assert http_tags == {"span.kind": "server"}
 
 
-class ExtractHTTPStatusCodeTag(unittest.TestCase):
+class TestExtractHTTPStatusCodeTag:
     def test_extract_http_status_code_tag_from_response_dict(self):
         trigger_tags = {"function_trigger.event_source": "api-gateway"}
         response = {"statusCode": 403}
@@ -641,7 +640,7 @@ class ExtractHTTPStatusCodeTag(unittest.TestCase):
         assert status_code == "403"
 
 
-class IsStepFunctionEvent(unittest.TestCase):
+class TestIsStepFunctionEvent:
     def test_is_step_function_event_jsonata(self):
         event = {
             "_datadog": {
