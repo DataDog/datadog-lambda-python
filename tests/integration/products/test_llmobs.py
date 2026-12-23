@@ -100,10 +100,12 @@ def _delivered(label):
             e["join_on"]["span"]["span_id"]
             for e in llmobs_events.all_evaluations(records)
         }
+        child_parents = {s.parent_id for s in spans if s.kind == "llm"}
         return any(
             s.kind == "workflow"
             and _input_value(s) == _prompt(label)
             and s.span_id in evaluated
+            and s.span_id in child_parents
             for s in spans
         )
 
