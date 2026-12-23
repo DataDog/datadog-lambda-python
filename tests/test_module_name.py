@@ -1,9 +1,7 @@
-import unittest
-
 from datadog_lambda.module_name import modify_module_name
 
 
-class TestModifyModuleName(unittest.TestCase):
+class TestModifyModuleName:
     def test_modify_module_name(self):
         assert (
             modify_module_name("lambda/handler/name.bar") == "lambda.handler.name.bar"

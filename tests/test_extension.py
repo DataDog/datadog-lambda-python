@@ -1,9 +1,10 @@
 import http.server
 import os
 import threading
-import unittest
 
 from unittest.mock import patch
+
+import pytest
 
 from datadog_lambda.extension import (
     is_extension_present,
@@ -38,12 +39,12 @@ class MockServer(threading.Thread):
         self.join(timeout=0)
 
 
-class TestLambdaExtension(unittest.TestCase):
-    def setUp(self):
+class TestLambdaExtension:
+    @pytest.fixture(autouse=True)
+    def mock_server(self):
         self.server = MockServer()
         self.server.start()
-
-    def tearDown(self):
+        yield
         self.server.stop()
 
     @patch("datadog_lambda.extension.EXTENSION_PATH", os.path.abspath(__file__))

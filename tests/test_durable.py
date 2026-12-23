@@ -2,8 +2,6 @@
 # under the Apache License Version 2.0.
 # This product includes software developed at Datadog (https://www.datadoghq.com/).
 # Copyright 2019 Datadog, Inc.
-import unittest
-
 from datadog_lambda.durable import (
     _parse_durable_execution_arn,
     extract_durable_function_tags,
@@ -11,7 +9,7 @@ from datadog_lambda.durable import (
 )
 
 
-class TestParseDurableExecutionArn(unittest.TestCase):
+class TestParseDurableExecutionArn:
     def test_returns_name_and_id_for_valid_arn(self):
         arn = "arn:aws:lambda:us-east-1:123456789012:function:my-func:$LATEST/durable-execution/order-123/550e8400-e29b-41d4-a716-446655440001"
         result = _parse_durable_execution_arn(arn)
@@ -43,7 +41,7 @@ class TestParseDurableExecutionArn(unittest.TestCase):
         assert result == ("my-execution", "550e8400-e29b-41d4-a716-446655440004")
 
 
-class TestExtractDurableFunctionTags(unittest.TestCase):
+class TestExtractDurableFunctionTags:
     def test_sets_first_invocation_true_when_only_execution_operation(self):
         # One operation (the current EXECUTION operation itself) → not replaying → first invocation
         event = {
@@ -108,7 +106,7 @@ class TestExtractDurableFunctionTags(unittest.TestCase):
         assert result == {}
 
 
-class TestExtractDurableExecutionStatus(unittest.TestCase):
+class TestExtractDurableExecutionStatus:
     def test_returns_succeeded(self):
         event = {
             "DurableExecutionArn": "arn:aws:lambda:us-east-1:123:function:f:1/durable-execution/n/id"
