@@ -1,5 +1,6 @@
-import unittest
 from collections import deque
+
+import pytest
 
 from datadog_lambda.dogstatsd import statsd
 
@@ -21,11 +22,11 @@ class FakeSocket(object):
         pass
 
 
-class TestDogStatsd(unittest.TestCase):
-    def setUp(self):
+class TestDogStatsd:
+    @pytest.fixture(autouse=True)
+    def fake_socket(self):
         statsd.socket = FakeSocket()
-
-    def tearDown(self):
+        yield
         statsd.close_socket()
 
     def recv(self, *args, **kwargs):

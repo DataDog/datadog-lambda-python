@@ -1,4 +1,3 @@
-import unittest
 import json
 
 from unittest.mock import MagicMock, patch
@@ -9,12 +8,9 @@ from datadog_lambda.xray import build_segment_payload, build_segment, send_segme
 from tests.utils import reset_xray_connection
 
 
-class TestXRay(unittest.TestCase):
+class TestXRay:
     @pytest.fixture(autouse=True)
-    def _monkeypatch(self, monkeypatch):
-        self.monkeypatch = monkeypatch
-
-    def setUp(self):
+    def reset_connection(self):
         reset_xray_connection()
 
     def test_get_xray_host_port_empty_(self):
@@ -30,9 +26,9 @@ class TestXRay(unittest.TestCase):
         assert "mySuperHost" == result[0]
         assert 1000 == result[1]
 
-    def test_send_segment_sampled_out(self):
-        self.monkeypatch.setenv("AWS_XRAY_DAEMON_ADDRESS", "fake-agent.com:8080")
-        self.monkeypatch.setenv(
+    def test_send_segment_sampled_out(self, monkeypatch):
+        monkeypatch.setenv("AWS_XRAY_DAEMON_ADDRESS", "fake-agent.com:8080")
+        monkeypatch.setenv(
             "_X_AMZN_TRACE_ID",
             "Root=1-5e272390-8c398be037738dc042009320;Parent=94ae789b969f1cc5;Sampled=0;Lineage=c6c5b1b9:0",
         )
@@ -44,9 +40,9 @@ class TestXRay(unittest.TestCase):
             send_segment("my_key", {"data": "value"})
             assert not mock_send.called
 
-    def test_send_segment_sampled(self):
-        self.monkeypatch.setenv("AWS_XRAY_DAEMON_ADDRESS", "fake-agent.com:8080")
-        self.monkeypatch.setenv(
+    def test_send_segment_sampled(self, monkeypatch):
+        monkeypatch.setenv("AWS_XRAY_DAEMON_ADDRESS", "fake-agent.com:8080")
+        monkeypatch.setenv(
             "_X_AMZN_TRACE_ID",
             "Root=1-5e272390-8c398be037738dc042009320;Parent=94ae789b969f1cc5;Sampled=1;Lineage=c6c5b1b9:0",
         )

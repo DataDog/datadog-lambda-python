@@ -1,5 +1,4 @@
 import pytest
-import unittest
 import os
 import subprocess
 import sys
@@ -17,16 +16,17 @@ def reset_patches():
     unpatch_requests()
 
 
-class TestPatchHTTPClients(unittest.TestCase):
-    def setUp(self):
-        patcher = patch("datadog_lambda.patch.get_dd_trace_context")
-        self.mock_get_dd_trace_context = patcher.start()
-        self.mock_get_dd_trace_context.return_value = {
-            TraceHeader.TRACE_ID: "123",
-            TraceHeader.PARENT_ID: "321",
-            TraceHeader.SAMPLING_PRIORITY: "2",
-        }
-        self.addCleanup(patcher.stop)
+class TestPatchHTTPClients:
+    @pytest.fixture(autouse=True)
+    def mock_get_dd_trace_context(self):
+        with patch("datadog_lambda.patch.get_dd_trace_context") as mock:
+            mock.return_value = {
+                TraceHeader.TRACE_ID: "123",
+                TraceHeader.PARENT_ID: "321",
+                TraceHeader.SAMPLING_PRIORITY: "2",
+            }
+            self.mock_get_dd_trace_context = mock
+            yield
 
     def test_patch_http(self):
         _patch_http()
