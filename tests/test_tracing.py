@@ -7,7 +7,6 @@ import json
 import traceback
 import pytest
 import os
-import unittest
 from types import SimpleNamespace
 
 from unittest.mock import Mock, patch, call, ANY
@@ -273,20 +272,19 @@ def test_extract_dd_trace_context(event, expect):
     assert (expect is None) or actual.sampling_priority == expect.sampling_priority
 
 
-class TestExtractAndGetDDTraceContext(unittest.TestCase):
+class TestExtractAndGetDDTraceContext:
     @pytest.fixture(autouse=True)
-    def _monkeypatch(self, monkeypatch):
-        self.monkeypatch = monkeypatch
-
-    def setUp(self):
-        self.monkeypatch.setenv("_X_AMZN_TRACE_ID", fake_xray_header_value)
-        patcher = patch("datadog_lambda.tracing.send_segment")
-        self.mock_send_segment = patcher.start()
-        self.addCleanup(patcher.stop)
-        patcher = patch("datadog_lambda.config.Config.is_lambda_context")
-        self.mock_is_lambda_context = patcher.start()
-        self.mock_is_lambda_context.return_value = True
-        self.addCleanup(patcher.stop)
+    def mock_xray_and_lambda_context(self, monkeypatch):
+        monkeypatch.setenv("_X_AMZN_TRACE_ID", fake_xray_header_value)
+        with contextlib.ExitStack() as stack:
+            self.mock_send_segment = stack.enter_context(
+                patch("datadog_lambda.tracing.send_segment")
+            )
+            self.mock_is_lambda_context = stack.enter_context(
+                patch("datadog_lambda.config.Config.is_lambda_context")
+            )
+            self.mock_is_lambda_context.return_value = True
+            yield
 
     @with_trace_propagation_style("datadog")
     def test_without_datadog_trace_headers(self):
@@ -1103,7 +1101,7 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
         )
 
 
-class TestXRayContextConversion(unittest.TestCase):
+class TestXRayContextConversion:
     def test_convert_xray_trace_id(self):
         assert _convert_xray_trace_id("00000000e1be46a994272793") == 7043144561403045779
 
@@ -1124,21 +1122,24 @@ class TestXRayContextConversion(unittest.TestCase):
         assert _convert_xray_sampling(False) == SamplingPriority.USER_REJECT
 
 
-class TestLogsInjection(unittest.TestCase):
-    def setUp(self):
-        patcher = patch("datadog_lambda.tracing.get_dd_trace_context_obj")
-        self.mock_get_dd_trace_context = patcher.start()
-        self.mock_get_dd_trace_context.return_value = Context(
-            trace_id=int(fake_xray_header_value_root_decimal),
-            span_id=int(fake_xray_header_value_parent_decimal),
-            sampling_priority=1,
-        )
-        self.addCleanup(patcher.stop)
+class TestLogsInjection:
+    @pytest.fixture(autouse=True)
+    def mock_trace_context(self):
+        with contextlib.ExitStack() as stack:
+            self.mock_get_dd_trace_context = stack.enter_context(
+                patch("datadog_lambda.tracing.get_dd_trace_context_obj")
+            )
+            self.mock_get_dd_trace_context.return_value = Context(
+                trace_id=int(fake_xray_header_value_root_decimal),
+                span_id=int(fake_xray_header_value_parent_decimal),
+                sampling_priority=1,
+            )
 
-        patcher = patch("datadog_lambda.config.Config.is_lambda_context")
-        self.mock_is_lambda_context = patcher.start()
-        self.mock_is_lambda_context.return_value = True
-        self.addCleanup(patcher.stop)
+            self.mock_is_lambda_context = stack.enter_context(
+                patch("datadog_lambda.config.Config.is_lambda_context")
+            )
+            self.mock_is_lambda_context.return_value = True
+            yield
 
     @patch("datadog_lambda.config.Config.trace_enabled", False)
     def test_set_correlation_ids(self):
@@ -1179,7 +1180,7 @@ def _expected_span_pointer_link(
     )
 
 
-class TestFunctionSpanTags(unittest.TestCase):
+class TestFunctionSpanTags:
     def test_function(self):
         ctx = get_mock_context()
         span = create_function_execution_span(
@@ -1303,27 +1304,24 @@ class TestFunctionSpanTags(unittest.TestCase):
             assert actual.attributes == expected.attributes
 
 
-class TestSetTraceRootSpan(unittest.TestCase):
+class TestSetTraceRootSpan:
     @pytest.fixture(autouse=True)
-    def _monkeypatch(self, monkeypatch):
-        self.monkeypatch = monkeypatch
-
-    def setUp(self):
-        self.monkeypatch.setenv("_X_AMZN_TRACE_ID", fake_xray_header_value)
-        patcher = patch("datadog_lambda.tracing.send_segment")
-        self.mock_send_segment = patcher.start()
-        self.addCleanup(patcher.stop)
-        patcher = patch("datadog_lambda.config.Config.is_lambda_context")
-        self.mock_is_lambda_context = patcher.start()
-        self.mock_is_lambda_context.return_value = True
-        self.addCleanup(patcher.stop)
-        patcher = patch("datadog_lambda.tracing.tracer.context_provider.activate")
-        self.mock_activate = patcher.start()
-        self.mock_activate.return_value = True
-        self.addCleanup(patcher.stop)
-        patcher = patch("datadog_lambda.tracing.dd_trace_context", None)
-        self.mock_dd_trace_context = patcher.start()
-        self.addCleanup(patcher.stop)
+    def mock_xray_and_tracer(self, monkeypatch):
+        monkeypatch.setenv("_X_AMZN_TRACE_ID", fake_xray_header_value)
+        with contextlib.ExitStack() as stack:
+            self.mock_send_segment = stack.enter_context(
+                patch("datadog_lambda.tracing.send_segment")
+            )
+            self.mock_is_lambda_context = stack.enter_context(
+                patch("datadog_lambda.config.Config.is_lambda_context")
+            )
+            self.mock_is_lambda_context.return_value = True
+            self.mock_activate = stack.enter_context(
+                patch("datadog_lambda.tracing.tracer.context_provider.activate")
+            )
+            self.mock_activate.return_value = True
+            stack.enter_context(patch("datadog_lambda.tracing.dd_trace_context", None))
+            yield
 
     def test_mixed_parent_context_when_merging(self):
         # When trace merging is enabled, and dd_trace headers are present,
@@ -1352,8 +1350,8 @@ class TestSetTraceRootSpan(unittest.TestCase):
         self.mock_activate.assert_called()
         self.mock_activate.assert_has_calls([call(expected_context)])
 
-    def test_set_dd_trace_py_root_no_span_id(self):
-        self.monkeypatch.setenv(
+    def test_set_dd_trace_py_root_no_span_id(self, monkeypatch):
+        monkeypatch.setenv(
             "_X_AMZN_TRACE_ID", "Root=1-5e272390-8c398be037738dc042009320"
         )
 
@@ -1383,20 +1381,16 @@ class TestSetTraceRootSpan(unittest.TestCase):
         self.mock_activate.assert_not_called()
 
 
-class TestServiceMapping(unittest.TestCase):
+class TestServiceMapping:
     @pytest.fixture(autouse=True)
-    def _monkeypatch(self, monkeypatch):
-        self.monkeypatch = monkeypatch
-
-    def setUp(self):
+    def unset_config_service(self):
         self.service_mapping = {}
         # These tests exercise the AWS service-representation / service-mapping
         # resolution, which only applies when DD_SERVICE is not set. Pin
         # config.service to None so the tests are deterministic regardless of
         # whether DD_SERVICE is present in the environment (e.g. in CI).
-        service_patcher = patch("datadog_lambda.config.Config.service", None)
-        service_patcher.start()
-        self.addCleanup(service_patcher.stop)
+        with patch("datadog_lambda.config.Config.service", None):
+            yield
 
     def get_service_mapping(self):
         return global_service_mapping
@@ -1429,8 +1423,8 @@ class TestServiceMapping(unittest.TestCase):
         expected_output = {"api1": "service1", "api2": "service2"}
         assert create_service_mapping(val) == expected_output
 
-    def test_get_service_mapping(self):
-        self.monkeypatch.setenv("DD_SERVICE_MAPPING", "api1:service1,api2:service2")
+    def test_get_service_mapping(self, monkeypatch):
+        monkeypatch.setenv("DD_SERVICE_MAPPING", "api1:service1,api2:service2")
         expected_output = {"api1": "service1", "api2": "service2"}
         self.set_service_mapping(
             create_service_mapping(os.environ["DD_SERVICE_MAPPING"])
@@ -1443,9 +1437,9 @@ class TestServiceMapping(unittest.TestCase):
         assert self.get_service_mapping() == new_service_mapping
 
     @patch("datadog_lambda.config.Config.service", None)
-    def test_determine_service_name(self):
+    def test_determine_service_name(self, monkeypatch):
         # Prepare the environment
-        self.monkeypatch.setenv("DD_SERVICE_MAPPING", "api1:service1,api2:service2")
+        monkeypatch.setenv("DD_SERVICE_MAPPING", "api1:service1,api2:service2")
         self.set_service_mapping(
             create_service_mapping(os.environ["DD_SERVICE_MAPPING"])
         )
@@ -2045,7 +2039,7 @@ class TestServiceMapping(unittest.TestCase):
         assert span2.service == "other-alb.us-east-2.elb.amazonaws.com"
 
 
-class TestAlbInferredSpan(unittest.TestCase):
+class TestAlbInferredSpan:
     ALB_SAMPLE = "application-load-balancer"
     ALB_MULTIVALUE = "application-load-balancer-multivalue-headers"
     ALB_HOST = "lambda-alb-123578498.us-east-2.elb.amazonaws.com"
@@ -2826,7 +2820,7 @@ def test_authorizer_span_no_negative_duration_when_clock_skew(mock_span_finish):
     )
 
 
-class TestInferredSpans(unittest.TestCase):
+class TestInferredSpans:
     @patch("datadog_lambda.tracing.submit_errors_metric")
     def test_mark_trace_as_error_for_5xx_responses_getting_400_response_code(
         self, mock_submit_errors_metric
@@ -2849,7 +2843,7 @@ class TestInferredSpans(unittest.TestCase):
         assert 1 == mock_span.error
 
 
-class TestStepFunctionsTraceContext(unittest.TestCase):
+class TestStepFunctionsTraceContext:
     def test_deterministic_m5_hash(self):
         result = _deterministic_sha256_hash("some_testing_random_string", LOWER_64_BITS)
         assert 7456137785171041414 == result
@@ -2879,7 +2873,7 @@ class TestStepFunctionsTraceContext(unittest.TestCase):
                 assert result_in_binary.startswith("0b0")
 
 
-class TestExceptionOutsideHandler(unittest.TestCase):
+class TestExceptionOutsideHandler:
     @patch("datadog_lambda.config.Config.trace_enabled", True)
     @patch("datadog_lambda.tracing.submit_errors_metric")
     @patch("time.time_ns", return_value=42)
@@ -2938,17 +2932,14 @@ class TestExceptionOutsideHandler(unittest.TestCase):
         mock_trace.assert_not_called()
 
 
-class TestExtractDDContextWithDSMLogic(unittest.TestCase):
-    def setUp(self):
-        checkpoint_patcher = patch("ddtrace.data_streams.set_consume_checkpoint")
-        self.mock_checkpoint = checkpoint_patcher.start()
-        self.addCleanup(checkpoint_patcher.stop)
+class TestExtractDDContextWithDSMLogic:
+    @pytest.fixture(autouse=True)
+    def mock_data_streams(self):
         self.lambda_context = get_mock_context()
-        config_patcher = patch(
-            "datadog_lambda.config.Config.data_streams_enabled", True
-        )
-        config_patcher.start()
-        self.addCleanup(config_patcher.stop)
+        with patch("ddtrace.data_streams.set_consume_checkpoint") as mock_checkpoint:
+            with patch("datadog_lambda.config.Config.data_streams_enabled", True):
+                self.mock_checkpoint = mock_checkpoint
+                yield
 
     # SQS TESTS
 
@@ -3120,71 +3111,69 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
 
+    _sqs_invalid_attribute_cases = [
+        {
+            "name": "invalid_base64",
+            "event": {
+                "Records": [
+                    {
+                        "eventSourceARN": "arn:aws:sqs:us-east-1:123456789012:test-queue",
+                        "messageAttributes": {
+                            "_datadog": {
+                                "dataType": "Binary",
+                                "binaryValue": "invalid-base64",
+                            }
+                        },
+                        "eventSource": "aws:sqs",
+                    }
+                ]
+            },
+            "expected_log": ("The trace extractor returned with error %s", ANY),
+        },
+        {
+            "name": "unsupported_datatype",
+            "event": {
+                "Records": [
+                    {
+                        "eventSourceARN": "arn:aws:sqs:us-east-1:123456789012:test-queue",
+                        "messageAttributes": {
+                            "_datadog": {
+                                "dataType": "Number",
+                                "numberValue": 123,
+                            }  # Unsupported type
+                        },
+                        "eventSource": "aws:sqs",
+                    }
+                ]
+            },
+            "expected_log": (
+                "Datadog Lambda Python only supports extracting trace"
+                "context from String or Binary SQS/SNS message attributes",
+            ),
+        },
+    ]
+
+    @pytest.mark.parametrize(
+        "test_case", _sqs_invalid_attribute_cases, ids=lambda case: case["name"]
+    )
     @patch("datadog_lambda.tracing.logger")
-    def test_sqs_invalid_datadog_message_attribute(self, mock_logger):
-        test_cases = [
-            {
-                "name": "invalid_base64",
-                "event": {
-                    "Records": [
-                        {
-                            "eventSourceARN": "arn:aws:sqs:us-east-1:123456789012:test-queue",
-                            "messageAttributes": {
-                                "_datadog": {
-                                    "dataType": "Binary",
-                                    "binaryValue": "invalid-base64",
-                                }
-                            },
-                            "eventSource": "aws:sqs",
-                        }
-                    ]
-                },
-                "expected_log": ("The trace extractor returned with error %s", ANY),
-            },
-            {
-                "name": "unsupported_datatype",
-                "event": {
-                    "Records": [
-                        {
-                            "eventSourceARN": "arn:aws:sqs:us-east-1:123456789012:test-queue",
-                            "messageAttributes": {
-                                "_datadog": {
-                                    "dataType": "Number",
-                                    "numberValue": 123,
-                                }  # Unsupported type
-                            },
-                            "eventSource": "aws:sqs",
-                        }
-                    ]
-                },
-                "expected_log": (
-                    "Datadog Lambda Python only supports extracting trace"
-                    "context from String or Binary SQS/SNS message attributes",
-                ),
-            },
-        ]
+    def test_sqs_invalid_datadog_message_attribute(self, mock_logger, test_case):
+        extract_context_from_sqs_or_sns_event_or_context(
+            test_case["event"],
+            self.lambda_context,
+            parse_event_source(test_case["event"]),
+        )
 
-        for test_case in test_cases:
-            with self.subTest(test_case=test_case["name"]):
-                mock_logger.reset_mock()
-                self.mock_checkpoint.reset_mock()
+        # Exception triggers logger
+        mock_logger.debug.assert_any_call(*test_case["expected_log"])
 
-                extract_context_from_sqs_or_sns_event_or_context(
-                    test_case["event"],
-                    self.lambda_context,
-                    parse_event_source(test_case["event"]),
-                )
-
-                # Exception triggers logger
-                mock_logger.debug.assert_any_call(*test_case["expected_log"])
-
-                assert self.mock_checkpoint.call_count == 1
-                args, _ = self.mock_checkpoint.call_args
-                assert args[0] == "sqs"
-                assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
-                carrier_get = args[2]
-                # None indicates no DSM context propagation
-                assert carrier_get("dd-pathway-ctx-base64") == None
+        assert self.mock_checkpoint.call_count == 1
+        args, _ = self.mock_checkpoint.call_args
+        assert args[0] == "sqs"
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        carrier_get = args[2]
+        # None indicates no DSM context propagation
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sqs_source_arn_not_found(self):
         event = {
@@ -3519,75 +3508,73 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
 
+    _sns_invalid_attribute_cases = [
+        {
+            "name": "invalid_base64",
+            "event": {
+                "Records": [
+                    {
+                        "Sns": {
+                            "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
+                            "MessageAttributes": {
+                                "_datadog": {
+                                    "Type": "Binary",
+                                    "Value": "invalid-base64",
+                                }
+                            },
+                        },
+                        "eventSource": "aws:sns",
+                    }
+                ]
+            },
+            "expected_log": ("The trace extractor returned with error %s", ANY),
+        },
+        {
+            "name": "unsupported_datatype",
+            "event": {
+                "Records": [
+                    {
+                        "Sns": {
+                            "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
+                            "MessageAttributes": {
+                                "_datadog": {
+                                    "Type": "Number",
+                                    "numberValue": 123,
+                                }  # Unsupported type
+                            },
+                        },
+                        "eventSource": "aws:sns",
+                    }
+                ]
+            },
+            "expected_log": (
+                "Datadog Lambda Python only supports extracting trace"
+                "context from String or Binary SQS/SNS message attributes",
+            ),
+        },
+    ]
+
+    @pytest.mark.parametrize(
+        "test_case", _sns_invalid_attribute_cases, ids=lambda case: case["name"]
+    )
     @patch("datadog_lambda.tracing.logger")
-    def test_sns_invalid_datadog_message_attribute(self, mock_logger):
-        test_cases = [
-            {
-                "name": "invalid_base64",
-                "event": {
-                    "Records": [
-                        {
-                            "Sns": {
-                                "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
-                                "MessageAttributes": {
-                                    "_datadog": {
-                                        "Type": "Binary",
-                                        "Value": "invalid-base64",
-                                    }
-                                },
-                            },
-                            "eventSource": "aws:sns",
-                        }
-                    ]
-                },
-                "expected_log": ("The trace extractor returned with error %s", ANY),
-            },
-            {
-                "name": "unsupported_datatype",
-                "event": {
-                    "Records": [
-                        {
-                            "Sns": {
-                                "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
-                                "MessageAttributes": {
-                                    "_datadog": {
-                                        "Type": "Number",
-                                        "numberValue": 123,
-                                    }  # Unsupported type
-                                },
-                            },
-                            "eventSource": "aws:sns",
-                        }
-                    ]
-                },
-                "expected_log": (
-                    "Datadog Lambda Python only supports extracting trace"
-                    "context from String or Binary SQS/SNS message attributes",
-                ),
-            },
-        ]
+    def test_sns_invalid_datadog_message_attribute(self, mock_logger, test_case):
+        extract_context_from_sqs_or_sns_event_or_context(
+            test_case["event"],
+            self.lambda_context,
+            parse_event_source(test_case["event"]),
+        )
 
-        for test_case in test_cases:
-            with self.subTest(test_case=test_case["name"]):
-                mock_logger.reset_mock()
-                self.mock_checkpoint.reset_mock()
+        # Exception triggers logger
+        mock_logger.debug.assert_any_call(*test_case["expected_log"])
 
-                extract_context_from_sqs_or_sns_event_or_context(
-                    test_case["event"],
-                    self.lambda_context,
-                    parse_event_source(test_case["event"]),
-                )
-
-                # Exception triggers logger
-                mock_logger.debug.assert_any_call(*test_case["expected_log"])
-
-                assert self.mock_checkpoint.call_count == 1
-                args, _ = self.mock_checkpoint.call_args
-                assert args[0] == "sns"
-                assert args[1] == "arn:aws:sns:us-east-1:123456789012:test-topic"
-                carrier_get = args[2]
-                # None indicates no DSM context propagation
-                assert carrier_get("dd-pathway-ctx-base64") == None
+        assert self.mock_checkpoint.call_count == 1
+        args, _ = self.mock_checkpoint.call_args
+        assert args[0] == "sns"
+        assert args[1] == "arn:aws:sns:us-east-1:123456789012:test-topic"
+        carrier_get = args[2]
+        # None indicates no DSM context propagation
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sns_source_arn_not_found(self):
         event = {
@@ -3793,71 +3780,69 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
 
+    _sns_to_sqs_invalid_attribute_cases = [
+        {
+            "name": "invalid_base64",
+            "sns_notification": {
+                "Type": "Notification",
+                "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
+                "MessageAttributes": {
+                    "_datadog": {"Type": "Binary", "Value": "not-base64"}
+                },
+                "Message": "test message",
+            },
+            "expected_log": ("The trace extractor returned with error %s", ANY),
+        },
+        {
+            "name": "unsupported_datatype",
+            "sns_notification": {
+                "Type": "Notification",
+                "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
+                "MessageAttributes": {
+                    "_datadog": {
+                        "Type": "Number",
+                        "numberValue": 123,
+                    }  # Unsupported type
+                },
+                "Message": "test message",
+            },
+            "expected_log": (
+                "Datadog Lambda Python only supports extracting trace"
+                "context from String or Binary SQS/SNS message attributes",
+            ),
+        },
+    ]
+
+    @pytest.mark.parametrize(
+        "test_case", _sns_to_sqs_invalid_attribute_cases, ids=lambda case: case["name"]
+    )
     @patch("datadog_lambda.tracing.logger")
-    def test_sns_to_sqs_invalid_datadog_message_attribute(self, mock_logger):
-        test_cases = [
-            {
-                "name": "invalid_base64",
-                "sns_notification": {
-                    "Type": "Notification",
-                    "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
-                    "MessageAttributes": {
-                        "_datadog": {"Type": "Binary", "Value": "not-base64"}
-                    },
-                    "Message": "test message",
-                },
-                "expected_log": ("The trace extractor returned with error %s", ANY),
-            },
-            {
-                "name": "unsupported_datatype",
-                "sns_notification": {
-                    "Type": "Notification",
-                    "TopicArn": "arn:aws:sns:us-east-1:123456789012:test-topic",
-                    "MessageAttributes": {
-                        "_datadog": {
-                            "Type": "Number",
-                            "numberValue": 123,
-                        }  # Unsupported type
-                    },
-                    "Message": "test message",
-                },
-                "expected_log": (
-                    "Datadog Lambda Python only supports extracting trace"
-                    "context from String or Binary SQS/SNS message attributes",
-                ),
-            },
-        ]
-
-        for test_case in test_cases:
-            with self.subTest(test_case=test_case["name"]):
-                mock_logger.reset_mock()
-                self.mock_checkpoint.reset_mock()
-
-                event = {
-                    "Records": [
-                        {
-                            "eventSourceARN": "arn:aws:sqs:us-east-1:123456789012:test-queue",
-                            "body": json.dumps(test_case["sns_notification"]),
-                            "eventSource": "aws:sqs",
-                        }
-                    ]
+    def test_sns_to_sqs_invalid_datadog_message_attribute(self, mock_logger, test_case):
+        event = {
+            "Records": [
+                {
+                    "eventSourceARN": "arn:aws:sqs:us-east-1:123456789012:test-queue",
+                    "body": json.dumps(test_case["sns_notification"]),
+                    "eventSource": "aws:sqs",
                 }
+            ]
+        }
 
-                extract_context_from_sqs_or_sns_event_or_context(
-                    event, self.lambda_context, parse_event_source(event)
-                )
+        extract_context_from_sqs_or_sns_event_or_context(
+            event, self.lambda_context, parse_event_source(event)
+        )
 
-                # Exception triggers logger
-                mock_logger.debug.assert_any_call(*test_case["expected_log"])
+        # Exception triggers logger
+        mock_logger.debug.assert_any_call(*test_case["expected_log"])
 
-                assert self.mock_checkpoint.call_count == 1
-                args, _ = self.mock_checkpoint.call_args
-                assert args[0] == "sqs"
-                # Should use SQS ARN, not SNS ARN
-                assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
-                carrier_get = args[2]
-                # None indicates no DSM context propagation
-                assert carrier_get("dd-pathway-ctx-base64") == None
+        assert self.mock_checkpoint.call_count == 1
+        args, _ = self.mock_checkpoint.call_args
+        assert args[0] == "sqs"
+        # Should use SQS ARN, not SNS ARN
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        carrier_get = args[2]
+        # None indicates no DSM context propagation
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sns_to_sqs_source_arn_not_found(self):
         sns_notification = {
@@ -4488,17 +4473,14 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         self.mock_checkpoint.assert_not_called()
 
 
-class TestEventBridgeDSMLogic(unittest.TestCase):
-    def setUp(self):
+class TestEventBridgeDSMLogic:
+    @pytest.fixture(autouse=True)
+    def mock_data_streams(self):
         self.lambda_context = get_mock_context()
-        checkpoint_patcher = patch("ddtrace.data_streams.set_consume_checkpoint")
-        self.mock_checkpoint = checkpoint_patcher.start()
-        self.addCleanup(checkpoint_patcher.stop)
-        config_patcher = patch(
-            "datadog_lambda.config.Config.data_streams_enabled", True
-        )
-        config_patcher.start()
-        self.addCleanup(config_patcher.stop)
+        with patch("ddtrace.data_streams.set_consume_checkpoint") as mock_checkpoint:
+            with patch("datadog_lambda.config.Config.data_streams_enabled", True):
+                self.mock_checkpoint = mock_checkpoint
+                yield
 
     @staticmethod
     def _eventbridge_event(detail_type="MyDetailType", pathway_ctx="12345"):
@@ -4621,18 +4603,16 @@ def _stub_data_streams_processor(mock_processor):
         ddtrace.config._data_streams_enabled = ds_enabled
 
 
-class TestDSMRealDdtraceApi(unittest.TestCase):
+class TestDSMRealDdtraceApi:
     """Guard tests that exercise the real ddtrace `set_consume_checkpoint`
     public API without mocking it, so a signature/behaviour change upstream
     fails CI instead of passing silently against a permissive mock.
     """
 
-    def setUp(self):
-        config_patcher = patch(
-            "datadog_lambda.config.Config.data_streams_enabled", True
-        )
-        config_patcher.start()
-        self.addCleanup(config_patcher.stop)
+    @pytest.fixture(autouse=True)
+    def enable_data_streams(self):
+        with patch("datadog_lambda.config.Config.data_streams_enabled", True):
+            yield
 
     def _edge_tags(self, mock_processor):
         assert (
@@ -4668,9 +4648,9 @@ class TestDSMRealDdtraceApi(unittest.TestCase):
         assert "direction:in" in edge_tags
         assert "manual_checkpoint:true" not in edge_tags
 
-    @unittest.skipUnless(
-        _real_set_consume_checkpoint_supports_tags(),
-        "installed ddtrace has no `tags` parameter (< 4.14)",
+    @pytest.mark.skipif(
+        not _real_set_consume_checkpoint_supports_tags(),
+        reason="installed ddtrace has no `tags` parameter (< 4.14)",
     )
     @patch("datadog_lambda.config.Config.dsm_exchange_name", "my-event-bus")
     def test_real_api_eventbridge_exchange_tag(self):
@@ -4687,9 +4667,9 @@ class TestDSMRealDdtraceApi(unittest.TestCase):
         assert "topic:MyDetailType" in edge_tags
         assert "exchange:my-event-bus" in edge_tags
 
-    @unittest.skipUnless(
-        _real_set_consume_checkpoint_supports_tags(),
-        "installed ddtrace has no `tags` parameter (< 4.14)",
+    @pytest.mark.skipif(
+        not _real_set_consume_checkpoint_supports_tags(),
+        reason="installed ddtrace has no `tags` parameter (< 4.14)",
     )
     def test_real_api_eventbridge_no_exchange_tag_when_unset(self):
         # With no DD_DSM_EXCHANGE_NAME configured, no exchange tag is emitted
