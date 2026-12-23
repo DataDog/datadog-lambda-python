@@ -5,6 +5,7 @@ import unittest
 import importlib
 import sys
 import pytest
+from types import SimpleNamespace
 
 from unittest.mock import MagicMock, patch, call, ANY
 from datadog_lambda.constants import TraceHeader
@@ -861,25 +862,69 @@ def test_exception_replay_enabled(monkeypatch):
     assert len(SignalUploader_periodic_calls) == 1
 
 
-def test_feature_flag_flush(monkeypatch):
-    # Uses the real ddtrace, so this fails if ddtrace renames these private names.
+@pytest.fixture
+def ffe(monkeypatch):
+    # Uses the real ddtrace, so these tests fail if ddtrace renames these private names.
     pytest.importorskip("ddtrace", minversion="4.14.0")
     from ddtrace.internal.openfeature import _config as ffe_config
     from ddtrace.internal.openfeature import writer as ffe_writer
     from ddtrace.internal.openfeature._provider import DataDogProvider
 
+    ffe = SimpleNamespace(flushed=[], failing=[])
+    ffe.exposure = ffe_writer.ExposureWriter()
+    ffe.providers = [DataDogProvider(), DataDogProvider()]
+    ffe.evaluations = [p._flag_eval_evp_writer for p in ffe.providers]
+
+    def periodic(self):
+        if self in ffe.failing:
+            raise RuntimeError("flush failed")
+        ffe.flushed.append(self)
+
+    for cls in (type(ffe.exposure), type(ffe.evaluations[0])):
+        monkeypatch.setattr(cls, "periodic", periodic)
+    monkeypatch.setattr(ffe_writer, "_EXPOSURE_WRITER", ffe.exposure)
+    monkeypatch.setattr(ffe_config, "_provider_instances", ffe.providers)
+    return ffe
+
+
+def _invoke_with_wrapper():
     importlib.reload(wrapper)
-    provider = DataDogProvider()
-    evaluation_writer = type(provider._flag_eval_evp_writer)
-    calls = []
-    for cls in (ffe_writer.ExposureWriter, evaluation_writer):
-        monkeypatch.setattr(cls, "periodic", lambda self: calls.append(type(self)))
-    monkeypatch.setattr(ffe_writer, "_EXPOSURE_WRITER", ffe_writer.ExposureWriter())
-    monkeypatch.setattr(ffe_config, "_provider_instances", [provider])
+    handler = wrapper.datadog_lambda_wrapper(lambda event, context: "ok")
+    return handler({}, get_mock_context())
 
-    wrapper.datadog_lambda_wrapper(lambda event, context: None)({}, get_mock_context())
 
-    assert calls == [ffe_writer.ExposureWriter, evaluation_writer]
+def test_feature_flag_flush(ffe):
+    assert _invoke_with_wrapper() == "ok"
+    assert ffe.flushed == [ffe.exposure, *ffe.evaluations]
+
+
+def test_feature_flag_flush_disabled(ffe, monkeypatch):
+    monkeypatch.setattr("datadog_lambda.config.Config.feature_flags_enabled", False)
+    assert _invoke_with_wrapper() == "ok"
+    assert ffe.flushed == []
+
+
+def test_feature_flag_flush_skips_missing_writers(ffe, monkeypatch):
+    # Shutting down a provider clears the shared exposure writer and its own
+    # evaluation writer, but the other providers keep theirs.
+    monkeypatch.setattr("ddtrace.internal.openfeature.writer._EXPOSURE_WRITER", None)
+    monkeypatch.setattr(ffe.providers[0], "_flag_eval_evp_writer", None)
+    assert _invoke_with_wrapper() == "ok"
+    assert ffe.flushed == [ffe.evaluations[1]]
+
+
+def test_feature_flag_flush_continues_after_writer_error(ffe):
+    ffe.failing = [ffe.exposure, ffe.evaluations[0]]
+    assert _invoke_with_wrapper() == "ok"
+    assert ffe.flushed == [ffe.evaluations[1]]
+
+
+def test_feature_flag_flush_without_provider_instances(ffe, monkeypatch):
+    # ddtrace 4.13 keeps _provider_instances in another module, so only
+    # exposures can flush.
+    monkeypatch.delattr("ddtrace.internal.openfeature._config._provider_instances")
+    assert _invoke_with_wrapper() == "ok"
+    assert ffe.flushed == [ffe.exposure]
 
 
 @patch("datadog_lambda.config.Config.profiling_enabled", True)

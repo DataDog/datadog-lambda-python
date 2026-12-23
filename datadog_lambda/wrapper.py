@@ -423,14 +423,21 @@ class _LambdaDecorator(object):
 
             # Flush feature flag exposures and evaluations
             if ffe_writer is not None:
+                writers = []
                 try:
-                    if ffe_writer._EXPOSURE_WRITER is not None:
-                        ffe_writer._EXPOSURE_WRITER.periodic()
+                    writers.append(ffe_writer._EXPOSURE_WRITER)
                     for provider in ffe_config._provider_instances:
-                        if provider._flag_eval_evp_writer is not None:
-                            provider._flag_eval_evp_writer.periodic()
+                        writers.append(provider._flag_eval_evp_writer)
                 except Exception as e:
-                    logger.debug("Failed to flush feature flag telemetry. %s", e)
+                    logger.debug("Failed to find feature flag writers. %s", e)
+                for writer in writers:
+                    if writer is not None:
+                        try:
+                            writer.periodic()
+                        except Exception as e:
+                            logger.debug(
+                                "Failed to flush feature flag telemetry. %s", e
+                            )
 
             # Flush exception replay
             if config.exception_replay_enabled:
