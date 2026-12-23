@@ -78,6 +78,17 @@ class FunctionRun:
     records: List[agent_log.Record]
 
 
+def _seen(records: List[agent_log.Record]) -> List[str]:
+    """The kinds and paths of the records, for timeout messages."""
+    return sorted(
+        {
+            "%s %s%s"
+            % (r.kind, r.path, " (404)" if r.fields.get("status") == 404 else "")
+            for r in records
+        }
+    )
+
+
 def run_function(
     settings: Settings,
     key: str,
@@ -118,15 +129,18 @@ def run_function(
             )
         invocations[label] = inv
         if label in wait_after:
+            seen = []
 
             def arrived():
                 lines = aws.read_log_lines(settings.region, function_name, start_ms)
-                return wait_after[label](agent_log.parse_records(lines))
+                seen[:] = agent_log.parse_records(lines)
+                return wait_after[label](seen)
 
             if not aws.poll(arrived, LOGS_TIMEOUT_S):
                 pytest.fail(
                     "Timed out after %ss waiting for what %s with %s sent, "
-                    "before invoking it again" % (LOGS_TIMEOUT_S, function_name, label)
+                    "before invoking it again (fake agent records seen=%r)"
+                    % (LOGS_TIMEOUT_S, function_name, label, _seen(seen))
                 )
 
     state = {"lines": [], "records": [], "reported": False}
@@ -142,13 +156,6 @@ def run_function(
         return reported and ready(records, invocations)
 
     if not aws.poll(check, LOGS_TIMEOUT_S):
-        seen = sorted(
-            {
-                "%s %s%s"
-                % (r.kind, r.path, " (404)" if r.fields.get("status") == 404 else "")
-                for r in state["records"]
-            }
-        )
         pytest.fail(
             "Timed out after %ss waiting for %s "
             "(log_lines=%d, reported=%s, fake agent records seen=%r)"
@@ -157,7 +164,7 @@ def run_function(
                 function_name,
                 len(state["lines"]),
                 state["reported"],
-                seen,
+                _seen(state["records"]),
             )
         )
     return FunctionRun(

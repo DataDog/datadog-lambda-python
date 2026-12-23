@@ -137,21 +137,7 @@ def run(settings):
             inv.request_id in traced_request_ids for inv in invocations.values()
         ):
             return False
-
-        spans = llmobs_events.all_spans(records)
-        workflows = {_input_value(s): s for s in spans if s.kind == "workflow"}
-        if not all(_prompt(label) in workflows for label in WORKFLOW_LABELS):
-            return False
-        child_parents = {s.parent_id for s in spans if s.kind == "llm"}
-        eval_spans = {
-            e["join_on"]["span"]["span_id"]
-            for e in llmobs_events.all_evaluations(records)
-        }
-        return any(_is_bedrock_span(s) for s in spans) and all(
-            workflows[_prompt(label)].span_id in child_parents
-            and workflows[_prompt(label)].span_id in eval_spans
-            for label in WORKFLOW_LABELS
-        )
+        return all(_delivered(label)(records) for label in EVENTS)
 
     return run_function(
         settings,
@@ -212,6 +198,7 @@ def test_spans_in_invocation_trace(run, label):
     assert workflow.span_id in apm_spans
     assert llm.span_id in apm_spans
     assert apm_spans[workflow.span_id]["parent_id"] == lambda_span["span_id"]
+    assert apm_spans[llm.span_id]["parent_id"] == int(workflow.span_id)
 
 
 def test_sdk_spans_tagged(run):
@@ -287,10 +274,14 @@ def test_sent_through_evp_proxy(run):
 
 
 def test_no_unexpected_errors_logged(run):
-    # The Lambda runtime logs the failing invocation's error.
+    # Only the Lambda runtime's entry for the failing invocation's error, which
+    # starts with its type and message. Anything else that mentions the failure,
+    # such as a traceback from the wrapper while the error propagates, counts.
+    response = run.invocations["error"].response
+    runtime_error = "[ERROR] %s: %s" % (response["errorType"], response["errorMessage"])
     errors = [
         line
         for line in run.log_lines
-        if "[ERROR]" in line and FAILURE_MESSAGE not in line
+        if "[ERROR]" in line and not line.startswith(runtime_error)
     ]
     assert not errors
