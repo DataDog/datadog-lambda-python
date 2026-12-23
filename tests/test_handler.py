@@ -16,7 +16,8 @@ class TestHandler:
             if mod.startswith("datadog_lambda.handler"):
                 del sys.modules[mod]
 
-    def test_dd_lambda_handler_env_var_none(self):
+    def test_dd_lambda_handler_env_var_none(self, monkeypatch):
+        monkeypatch.delenv("DD_LAMBDA_HANDLER", raising=False)
         with pytest.raises(Exception) as context:
             import datadog_lambda.handler
 
