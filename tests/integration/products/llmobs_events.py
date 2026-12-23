@@ -73,11 +73,11 @@ def _span(event: Dict, span_id: str) -> Span:
 
 
 def span_requests(records: List[agent_log.Record]) -> List[agent_log.Record]:
-    return [r for r in records if r.kind == "http" and r.path == SPANS_PATH]
+    return [r for r in records if r.is_accepted_request and r.path == SPANS_PATH]
 
 
 def eval_metric_requests(records: List[agent_log.Record]) -> List[agent_log.Record]:
-    return [r for r in records if r.kind == "http" and r.path in EVAL_METRIC_PATHS]
+    return [r for r in records if r.is_accepted_request and r.path in EVAL_METRIC_PATHS]
 
 
 def all_spans(records: List[agent_log.Record]) -> List[Span]:

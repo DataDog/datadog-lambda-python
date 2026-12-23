@@ -77,6 +77,15 @@ def test_evaluations():
     assert llmobs_events.all_evaluations([record]) == [metric]
 
 
+def test_rejected_requests_ignored():
+    records = [
+        _http(path, b"[]", status=404)
+        for path in (llmobs_events.SPANS_PATH,) + llmobs_events.EVAL_METRIC_PATHS
+    ]
+    assert llmobs_events.span_requests(records) == []
+    assert llmobs_events.eval_metric_requests(records) == []
+
+
 def test_gzipped_body():
     metric = {"label": "score", "join_on": {"span": {"span_id": "2"}}}
     body = {"data": {"attributes": {"metrics": [metric]}}}
