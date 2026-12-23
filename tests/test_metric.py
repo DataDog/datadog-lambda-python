@@ -1,7 +1,8 @@
-import os
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import call, patch
+
+import pytest
 
 from botocore.exceptions import ClientError as BotocoreClientError
 from datadog.api.exceptions import ClientError
@@ -19,6 +20,10 @@ from datadog_lambda.thread_stats_writer import ThreadStatsWriter
 
 
 class TestLambdaMetric(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
         lambda_stats_patcher = patch("datadog_lambda.metric.lambda_stats")
         self.mock_metric_lambda_stats = lambda_stats_patcher.start()
@@ -47,28 +52,24 @@ class TestLambdaMetric(unittest.TestCase):
     # let's fake that the extension is present, this should override DD_FLUSH_TO_LOG
     @patch("datadog_lambda.metric.should_use_extension", True)
     def test_select_metrics_handler_extension_despite_flush_to_logs(self):
-        os.environ["DD_FLUSH_TO_LOG"] = "True"
+        self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
         self.assertEqual(MetricsHandler.EXTENSION, _select_metrics_handler())
-        del os.environ["DD_FLUSH_TO_LOG"]
 
     @patch("datadog_lambda.metric.should_use_extension", False)
     def test_select_metrics_handler_forwarder_when_flush_to_logs(self):
-        os.environ["DD_FLUSH_TO_LOG"] = "True"
+        self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
         self.assertEqual(MetricsHandler.FORWARDER, _select_metrics_handler())
-        del os.environ["DD_FLUSH_TO_LOG"]
 
     @patch("datadog_lambda.metric.should_use_extension", False)
     def test_select_metrics_handler_dd_api_fallback(self):
-        os.environ["DD_FLUSH_TO_LOG"] = "False"
+        self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "False")
         self.assertEqual(MetricsHandler.DATADOG_API, _select_metrics_handler())
-        del os.environ["DD_FLUSH_TO_LOG"]
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
     @patch("datadog_lambda.metric.should_use_extension", False)
     def test_select_metrics_handler_has_no_fallback_in_fips_mode(self):
-        os.environ["DD_FLUSH_TO_LOG"] = "False"
+        self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "False")
         self.assertEqual(MetricsHandler.NO_METRICS, _select_metrics_handler())
-        del os.environ["DD_FLUSH_TO_LOG"]
 
     @patch("datadog_lambda.metric.metrics_handler", MetricsHandler.EXTENSION)
     def test_lambda_metric_goes_to_extension_with_extension_handler(self):
@@ -287,8 +288,12 @@ EXPECTED_DECRYPTED_API_KEY = "1111111111111111"
 
 
 class TestDecryptKMSApiKey(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def test_key_encrypted_with_encryption_context(self):
-        os.environ["AWS_LAMBDA_FUNCTION_NAME"] = MOCK_FUNCTION_NAME
+        self.monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", MOCK_FUNCTION_NAME)
 
         class MockKMSClient:
             def decrypt(self, CiphertextBlob=None, EncryptionContext={}):
@@ -307,8 +312,6 @@ class TestDecryptKMSApiKey(unittest.TestCase):
             mock_kms_client, MOCK_ENCRYPTED_API_KEY_BASE64
         )
         self.assertEqual(decrypted_key, EXPECTED_DECRYPTED_API_KEY)
-
-        del os.environ["AWS_LAMBDA_FUNCTION_NAME"]
 
     def test_key_encrypted_without_encryption_context(self):
         class MockKMSClient:

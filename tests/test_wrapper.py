@@ -24,6 +24,10 @@ MAX_UINT_64BITS = (1 << 64) - 1
 
 
 class TestDatadogLambdaWrapper(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
         # Force @datadog_lambda_wrapper to always create a real
         # (not no-op) wrapper.
@@ -118,8 +122,7 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
     # the env var here alone would leave metrics buffered in ThreadStats.
     @patch("datadog_lambda.metric.metrics_handler", MetricsHandler.FORWARDER)
     def test_datadog_lambda_wrapper_flush_to_log(self):
-        self.addCleanup(os.environ.pop, "DD_FLUSH_TO_LOG", None)
-        os.environ["DD_FLUSH_TO_LOG"] = "True"
+        self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -190,8 +193,7 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
     @patch("datadog_lambda.config.Config.trace_enabled", False)
     def test_datadog_lambda_wrapper_inject_correlation_ids(self):
-        self.addCleanup(os.environ.pop, "DD_LOGS_INJECTION", None)
-        os.environ["DD_LOGS_INJECTION"] = "True"
+        self.monkeypatch.setenv("DD_LOGS_INJECTION", "True")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -490,8 +492,7 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
     def test_dd_requests_service_name_default(self):
         # TODO(astuyve) this is now set by CI, so we need to null it out for this case
-        self.addCleanup(os.environ.pop, "DD_SERVICE", None)
-        os.environ["DD_SERVICE"] = "aws.lambda"
+        self.monkeypatch.setenv("DD_SERVICE", "aws.lambda")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -500,8 +501,7 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
         self.assertEqual(os.environ.get("DD_REQUESTS_SERVICE_NAME"), "aws.lambda")
 
     def test_dd_requests_service_name_set(self):
-        self.addCleanup(os.environ.pop, "DD_SERVICE", None)
-        os.environ["DD_SERVICE"] = "myAwesomeService"
+        self.monkeypatch.setenv("DD_SERVICE", "myAwesomeService")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -673,14 +673,16 @@ class TestLambdaWrapperFlushExtension(unittest.TestCase):
 
 
 class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
-        os.environ["DD_APPSEC_ENABLED"] = "true"
-        os.environ["DD_TRACE_ENABLED"] = "true"
+        self.monkeypatch.setenv("DD_APPSEC_ENABLED", "true")
+        self.monkeypatch.setenv("DD_TRACE_ENABLED", "true")
 
         importlib.reload(wrapper)
 
-        self.addCleanup(os.environ.pop, "DD_APPSEC_ENABLED", None)
-        self.addCleanup(os.environ.pop, "DD_TRACE_ENABLED", None)
         self.addCleanup(lambda: importlib.reload(wrapper))
 
         patcher = patch("datadog_lambda.wrapper.asm_set_context")
@@ -793,8 +795,7 @@ class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
             lambda_handler(self.api_gateway_request, get_mock_context())
 
     def test_no_blocking_appsec_disabled(self):
-        self.addCleanup(os.environ.pop, "DD_APPSEC_ENABLED", None)
-        os.environ["DD_APPSEC_ENABLED"] = "false"
+        self.monkeypatch.setenv("DD_APPSEC_ENABLED", "false")
 
         importlib.reload(wrapper)
 

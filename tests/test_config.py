@@ -1,4 +1,5 @@
 import importlib
+import os
 import sys
 
 import pytest
@@ -21,6 +22,9 @@ def test_config_import_does_not_import_ddtrace(monkeypatch):
     import datadog_lambda
 
     with monkeypatch.context() as mp:
+        # Importing config writes to os.environ (see the end of config.py).
+        # Give it a copy so the real environment is left alone.
+        mp.setattr(os, "environ", dict(os.environ))
         # Also evict datadog_lambda submodules so that modules config imports
         # (e.g. datadog_lambda.extension) run again under the blocker.
         for name in list(sys.modules):

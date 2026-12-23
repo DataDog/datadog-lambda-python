@@ -2,28 +2,30 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 import datadog_lambda.api as api
 
 
 class TestDatadogLambdaAPI(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        # Start each test from an empty environment.
+        for name in list(os.environ):
+            monkeypatch.delenv(name)
+        for name in (
+            "DD_API_KEY_SECRET_ARN",
+            "DD_API_KEY_SSM_NAME",
+            "DD_KMS_API_KEY",
+            "DD_API_KEY",
+            "DATADOG_API_KEY",
+            "AWS_REGION",
+        ):
+            monkeypatch.setenv(name, "")
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
         api.api_key = None
-        self.env_patcher = patch.dict(
-            os.environ,
-            {
-                "DD_API_KEY_SECRET_ARN": "",
-                "DD_API_KEY_SSM_NAME": "",
-                "DD_KMS_API_KEY": "",
-                "DD_API_KEY": "",
-                "DATADOG_API_KEY": "",
-                "AWS_REGION": "",
-            },
-            clear=True,
-        )
-        self.env_patcher.start()
-
-    def tearDown(self):
-        self.env_patcher.stop()
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
     @patch("botocore.session.Session.create_client")
@@ -32,9 +34,10 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         mock_client.get_secret_value.return_value = {"SecretString": "test-api-key"}
         mock_boto3_client.return_value = mock_client
 
-        os.environ["AWS_REGION"] = "us-gov-east-1"
-        os.environ["DD_API_KEY_SECRET_ARN"] = (
-            "arn:aws:secretsmanager:us-gov-east-1:1234567890:secret:key-name-123ABC"
+        self.monkeypatch.setenv("AWS_REGION", "us-gov-east-1")
+        self.monkeypatch.setenv(
+            "DD_API_KEY_SECRET_ARN",
+            "arn:aws:secretsmanager:us-gov-east-1:1234567890:secret:key-name-123ABC",
         )
 
         api_key = api.get_api_key()
@@ -52,9 +55,10 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         mock_client.get_secret_value.return_value = {"SecretString": "test-api-key"}
         mock_boto3_client.return_value = mock_client
 
-        os.environ["AWS_REGION"] = "us-east-1"
-        os.environ["DD_API_KEY_SECRET_ARN"] = (
-            "arn:aws:secretsmanager:us-west-1:1234567890:secret:key-name-123ABC"
+        self.monkeypatch.setenv("AWS_REGION", "us-east-1")
+        self.monkeypatch.setenv(
+            "DD_API_KEY_SECRET_ARN",
+            "arn:aws:secretsmanager:us-west-1:1234567890:secret:key-name-123ABC",
         )
 
         api_key = api.get_api_key()
@@ -73,9 +77,10 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         mock_client.get_secret_value.return_value = {"SecretString": "test-api-key"}
         mock_boto3_client.return_value = mock_client
 
-        os.environ["AWS_REGION"] = "us-east-1"
-        os.environ["DD_API_KEY_SECRET_ARN"] = (
-            "arn:aws:secretsmanager:us-west-1:1234567890:secret:key-name-123ABC"
+        self.monkeypatch.setenv("AWS_REGION", "us-east-1")
+        self.monkeypatch.setenv(
+            "DD_API_KEY_SECRET_ARN",
+            "arn:aws:secretsmanager:us-west-1:1234567890:secret:key-name-123ABC",
         )
 
         api_key = api.get_api_key()
@@ -96,8 +101,8 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         }
         mock_boto3_client.return_value = mock_client
 
-        os.environ["AWS_REGION"] = "us-east-1"
-        os.environ["DD_API_KEY_SSM_NAME"] = "test-ssm-param"
+        self.monkeypatch.setenv("AWS_REGION", "us-east-1")
+        self.monkeypatch.setenv("DD_API_KEY_SSM_NAME", "test-ssm-param")
 
         api_key = api.get_api_key()
 
@@ -116,8 +121,8 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         }
         mock_boto3_client.return_value = mock_client
 
-        os.environ["AWS_REGION"] = "us-gov-west-1"
-        os.environ["DD_API_KEY_SSM_NAME"] = "test-ssm-param"
+        self.monkeypatch.setenv("AWS_REGION", "us-gov-west-1")
+        self.monkeypatch.setenv("DD_API_KEY_SSM_NAME", "test-ssm-param")
 
         api_key = api.get_api_key()
 
@@ -133,8 +138,8 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         }
         mock_boto3_client.return_value = mock_client
 
-        os.environ["AWS_REGION"] = "eu-west-1"
-        os.environ["DD_API_KEY_SSM_NAME"] = "test-ssm-param"
+        self.monkeypatch.setenv("AWS_REGION", "eu-west-1")
+        self.monkeypatch.setenv("DD_API_KEY_SSM_NAME", "test-ssm-param")
 
         with self.assertLogs("datadog_lambda.api", level="WARNING") as log_context:
             api_key = api.get_api_key()
@@ -156,8 +161,8 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         mock_boto3_client.return_value = mock_client
         mock_decrypt_kms.return_value = "test-api-key"
 
-        os.environ["AWS_REGION"] = "us-gov-west-1"
-        os.environ["DD_KMS_API_KEY"] = "encrypted-api-key"
+        self.monkeypatch.setenv("AWS_REGION", "us-gov-west-1")
+        self.monkeypatch.setenv("DD_KMS_API_KEY", "encrypted-api-key")
 
         api_key = api.get_api_key()
 
@@ -172,9 +177,10 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         mock_client.get_secret_value.return_value = {"SecretString": "test-api-key"}
         mock_boto3_client.return_value = mock_client
 
-        os.environ["AWS_REGION"] = "us-west-2"
-        os.environ["DD_API_KEY_SECRET_ARN"] = (
-            "arn:aws:secretsmanager:us-west-2:1234567890:secret:key-name-123ABC"
+        self.monkeypatch.setenv("AWS_REGION", "us-west-2")
+        self.monkeypatch.setenv(
+            "DD_API_KEY_SECRET_ARN",
+            "arn:aws:secretsmanager:us-west-2:1234567890:secret:key-name-123ABC",
         )
 
         api.get_api_key()
