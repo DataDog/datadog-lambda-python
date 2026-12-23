@@ -17,13 +17,17 @@ def reset_config():
 
 
 @pytest.fixture(autouse=True)
-def restore_environ():
-    # Many tests set os.environ directly without cleaning up. Restore it in
-    # place, so code holding a reference to os.environ sees the restored values.
-    saved = dict(os.environ)
+def restore_dd_requests_service_name():
+    # Tests change the environment with monkeypatch, but the wrapper also sets
+    # DD_REQUESTS_SERVICE_NAME itself whenever it wraps a handler, as it does in
+    # production. Put it back so later tests don't inherit it. (monkeypatch
+    # can't do this: delenv records nothing when the variable isn't set.)
+    saved = os.environ.get("DD_REQUESTS_SERVICE_NAME")
     yield
-    os.environ.clear()
-    os.environ.update(saved)
+    if saved is None:
+        os.environ.pop("DD_REQUESTS_SERVICE_NAME", None)
+    else:
+        os.environ["DD_REQUESTS_SERVICE_NAME"] = saved
 
 
 @pytest.fixture(autouse=True)

@@ -274,8 +274,12 @@ def test_extract_dd_trace_context(event, expect):
 
 
 class TestExtractAndGetDDTraceContext(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
-        os.environ["_X_AMZN_TRACE_ID"] = fake_xray_header_value
+        self.monkeypatch.setenv("_X_AMZN_TRACE_ID", fake_xray_header_value)
         patcher = patch("datadog_lambda.tracing.send_segment")
         self.mock_send_segment = patcher.start()
         self.addCleanup(patcher.stop)
@@ -283,9 +287,6 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
         self.mock_is_lambda_context = patcher.start()
         self.mock_is_lambda_context.return_value = True
         self.addCleanup(patcher.stop)
-
-    def tearDown(self):
-        del os.environ["_X_AMZN_TRACE_ID"]
 
     @with_trace_propagation_style("datadog")
     def test_without_datadog_trace_headers(self):
@@ -1350,8 +1351,12 @@ class TestFunctionSpanTags(unittest.TestCase):
 
 
 class TestSetTraceRootSpan(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
-        os.environ["_X_AMZN_TRACE_ID"] = fake_xray_header_value
+        self.monkeypatch.setenv("_X_AMZN_TRACE_ID", fake_xray_header_value)
         patcher = patch("datadog_lambda.tracing.send_segment")
         self.mock_send_segment = patcher.start()
         self.addCleanup(patcher.stop)
@@ -1366,9 +1371,6 @@ class TestSetTraceRootSpan(unittest.TestCase):
         patcher = patch("datadog_lambda.tracing.dd_trace_context", None)
         self.mock_dd_trace_context = patcher.start()
         self.addCleanup(patcher.stop)
-
-    def tearDown(self):
-        del os.environ["_X_AMZN_TRACE_ID"]
 
     def test_mixed_parent_context_when_merging(self):
         # When trace merging is enabled, and dd_trace headers are present,
@@ -1398,7 +1400,9 @@ class TestSetTraceRootSpan(unittest.TestCase):
         self.mock_activate.assert_has_calls([call(expected_context)])
 
     def test_set_dd_trace_py_root_no_span_id(self):
-        os.environ["_X_AMZN_TRACE_ID"] = "Root=1-5e272390-8c398be037738dc042009320"
+        self.monkeypatch.setenv(
+            "_X_AMZN_TRACE_ID", "Root=1-5e272390-8c398be037738dc042009320"
+        )
 
         lambda_ctx = get_mock_context()
         ctx, source, event_type = extract_dd_trace_context(
@@ -1427,6 +1431,10 @@ class TestSetTraceRootSpan(unittest.TestCase):
 
 
 class TestServiceMapping(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _monkeypatch(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+
     def setUp(self):
         self.service_mapping = {}
         # These tests exercise the AWS service-representation / service-mapping
@@ -1469,13 +1477,12 @@ class TestServiceMapping(unittest.TestCase):
         self.assertEqual(create_service_mapping(val), expected_output)
 
     def test_get_service_mapping(self):
-        os.environ["DD_SERVICE_MAPPING"] = "api1:service1,api2:service2"
+        self.monkeypatch.setenv("DD_SERVICE_MAPPING", "api1:service1,api2:service2")
         expected_output = {"api1": "service1", "api2": "service2"}
         self.set_service_mapping(
             create_service_mapping(os.environ["DD_SERVICE_MAPPING"])
         )
         self.assertEqual(self.get_service_mapping(), expected_output)
-        del os.environ["DD_SERVICE_MAPPING"]
 
     def test_set_service_mapping(self):
         new_service_mapping = {"api3": "service3", "api4": "service4"}
@@ -1485,7 +1492,7 @@ class TestServiceMapping(unittest.TestCase):
     @patch("datadog_lambda.config.Config.service", None)
     def test_determine_service_name(self):
         # Prepare the environment
-        os.environ["DD_SERVICE_MAPPING"] = "api1:service1,api2:service2"
+        self.monkeypatch.setenv("DD_SERVICE_MAPPING", "api1:service1,api2:service2")
         self.set_service_mapping(
             create_service_mapping(os.environ["DD_SERVICE_MAPPING"])
         )
@@ -1554,8 +1561,6 @@ class TestServiceMapping(unittest.TestCase):
                 ),
                 "fallback",
             )
-
-        del os.environ["DD_SERVICE_MAPPING"]
 
     def test_determine_service_name_with_remove_integration_flag(self):
         # By default (flag off), inferred spans use the AWS resource name even
