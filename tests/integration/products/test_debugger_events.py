@@ -53,6 +53,13 @@ def test_empty_and_dict_uploads_ignored():
     assert debugger_events.all_snapshot_events([empty, diag]) == []
 
 
+def test_rejected_uploads_ignored():
+    # The fake agent rejects paths the extension doesn't list in /info.
+    record = _upload("/debugger/v2/input", [SNAPSHOT_EVENT])
+    record.fields["status"] = 404
+    assert debugger_events.all_snapshot_events([record]) == []
+
+
 def test_cut_off_upload_fails_clearly():
     record = _upload("/debugger/v2/input", [SNAPSHOT_EVENT])
     record.fields["truncated"] = True

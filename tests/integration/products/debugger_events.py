@@ -20,7 +20,7 @@ DEBUGGER_PATHS = (
 
 
 def debugger_requests(records: List[agent_log.Record]) -> List[agent_log.Record]:
-    return [r for r in records if r.kind == "http" and r.path in DEBUGGER_PATHS]
+    return [r for r in records if r.is_accepted_request and r.path in DEBUGGER_PATHS]
 
 
 def snapshot_events(record: agent_log.Record) -> List[Dict]:
