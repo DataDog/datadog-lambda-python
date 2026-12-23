@@ -3,8 +3,9 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from tests.utils import get_mock_context
 import pytest
+
+from tests.utils import get_mock_context
 
 
 class TestHandler(unittest.TestCase):
@@ -37,9 +38,7 @@ class TestHandler(unittest.TestCase):
         with pytest.raises(ModuleNotFoundError) as test_context:
             import datadog_lambda.handler
 
-        mock_emit_telemetry.assert_called_once_with(
-            test_context.exception, "nonsense", 42
-        )
+        mock_emit_telemetry.assert_called_once_with(test_context.value, "nonsense", 42)
 
     @patch.dict(os.environ, {"DD_LAMBDA_HANDLER": "nonsense.nonsense"}, clear=True)
     @patch("importlib.import_module", return_value=None)
@@ -51,9 +50,7 @@ class TestHandler(unittest.TestCase):
         with pytest.raises(AttributeError) as test_context:
             import datadog_lambda.handler
 
-        mock_emit_telemetry.assert_called_once_with(
-            test_context.exception, "nonsense", 42
-        )
+        mock_emit_telemetry.assert_called_once_with(test_context.value, "nonsense", 42)
 
     @patch.dict(os.environ, {"DD_LAMBDA_HANDLER": "nonsense.nonsense"}, clear=True)
     @patch("importlib.import_module")
