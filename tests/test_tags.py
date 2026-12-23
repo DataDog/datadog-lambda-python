@@ -1,18 +1,9 @@
-from unittest.mock import patch
-
-import pytest
-
 from datadog_lambda.tags import parse_lambda_tags_from_arn
 
 from tests.utils import get_mock_context
 
 
 class TestMetricTags:
-    @pytest.fixture(autouse=True)
-    def mock_python_version(self):
-        with patch("sys.version_info", (3, 12, 0)):
-            yield
-
     def test_parse_lambda_tags_from_arn_latest(self):
         lambda_context = get_mock_context()
         lambda_context.invoked_function_arn = (
