@@ -47,7 +47,7 @@ class TestDatadogLambdaAPI(unittest.TestCase):
             endpoint_url="https://secretsmanager-fips.us-gov-east-1.amazonaws.com",
             region_name="us-gov-east-1",
         )
-        self.assertEqual(api_key, "test-api-key")
+        assert api_key == "test-api-key"
 
     @patch("botocore.session.Session.create_client")
     def test_secrets_manager_different_region(self, mock_boto3_client):
@@ -68,7 +68,7 @@ class TestDatadogLambdaAPI(unittest.TestCase):
             endpoint_url=None,
             region_name="us-west-1",
         )
-        self.assertEqual(api_key, "test-api-key")
+        assert api_key == "test-api-key"
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
     @patch("botocore.session.Session.create_client")
@@ -90,7 +90,7 @@ class TestDatadogLambdaAPI(unittest.TestCase):
             endpoint_url="https://secretsmanager-fips.us-west-1.amazonaws.com",
             region_name="us-west-1",
         )
-        self.assertEqual(api_key, "test-api-key")
+        assert api_key == "test-api-key"
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
     @patch("botocore.session.Session.create_client")
@@ -109,7 +109,7 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         mock_boto3_client.assert_called_with(
             "ssm", endpoint_url="https://ssm-fips.us-east-1.amazonaws.com"
         )
-        self.assertEqual(api_key, "test-api-key")
+        assert api_key == "test-api-key"
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
     @patch("datadog_lambda.config.Config.is_gov_region", True)
@@ -127,7 +127,7 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         api_key = api.get_api_key()
 
         mock_boto3_client.assert_called_with("ssm", endpoint_url=None)
-        self.assertEqual(api_key, "test-api-key")
+        assert api_key == "test-api-key"
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
     @patch("botocore.session.Session.create_client")
@@ -145,12 +145,10 @@ class TestDatadogLambdaAPI(unittest.TestCase):
             api_key = api.get_api_key()
 
         mock_boto3_client.assert_called_with("ssm", endpoint_url=None)
-        self.assertEqual(api_key, "test-api-key")
-        self.assertTrue(
-            any(
-                "does not support SSM FIPS endpoints" in log_msg
-                for log_msg in log_context.output
-            )
+        assert api_key == "test-api-key"
+        assert any(
+            "does not support SSM FIPS endpoints" in log_msg
+            for log_msg in log_context.output
         )
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
@@ -169,7 +167,7 @@ class TestDatadogLambdaAPI(unittest.TestCase):
         mock_boto3_client.assert_called_with(
             "kms", endpoint_url="https://kms-fips.us-gov-west-1.amazonaws.com"
         )
-        self.assertEqual(api_key, "test-api-key")
+        assert api_key == "test-api-key"
 
     @patch("botocore.session.Session.create_client")
     def test_no_fips_for_standard_regions(self, mock_boto3_client):
