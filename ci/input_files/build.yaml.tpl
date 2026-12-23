@@ -124,6 +124,7 @@ integration-test ({{ $runtime.name }}-{{ $runtime.arch }}):
   cache: &{{ $runtime.name }}-{{ $runtime.arch }}-cache
   variables:
     CI_ENABLE_CONTAINER_IMAGE_BUILDS: "true"
+    LAMBDA_PYTHON_IMAGE: registry.ddbuild.io/images/mirror/lambda/python:3.13
   before_script:
     - *install-python-tools
     - *install-node

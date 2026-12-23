@@ -60,7 +60,7 @@ def decode_profile(record) -> Profile:
 
 
 def is_profile_upload(record) -> bool:
-    return record.kind == "http" and record.path == PROFILE_PATH
+    return record.is_accepted_request and record.path == PROFILE_PATH
 
 
 def all_profiles(records) -> List[Profile]:

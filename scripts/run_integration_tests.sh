@@ -90,6 +90,23 @@ if [ "$ARCH" = "amd64" ]; then
 else
     SERVERLESS_FRAMEWORK_ARCH="arm64"
 fi
+
+# Write the newest published Datadog Extension's /info response to
+# fake_agent/info.json before deploying, so the fake agent serves the same one.
+# --pull and --no-cache: always use the current "latest" image.
+echo "Fetching /info from the Datadog Extension"
+if ! docker buildx build "$scripts_dir" \
+    -f "$scripts_dir/extension_info.Dockerfile" \
+    ${LAMBDA_PYTHON_IMAGE:+--build-arg "LAMBDA_PYTHON_IMAGE=$LAMBDA_PYTHON_IMAGE"} \
+    --pull --no-cache --progress=plain \
+    -o "$integration_tests_dir/fake_agent"; then
+    echo "FAILURE: Could not get /info from the Datadog Extension; no tests were run."
+    exit 1
+fi
+echo "The fake agent will serve this /info response, fetched from the Datadog Extension:"
+cat "$integration_tests_dir/fake_agent/info.json"
+echo
+
 cd $integration_tests_dir
 
 input_event_files=$(ls ./input_events)

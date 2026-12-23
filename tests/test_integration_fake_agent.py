@@ -31,14 +31,40 @@ agent_log = _load(
 )
 
 
+# What scripts/run_integration_tests.sh writes to fake_agent/info.json, cut down
+INFO = {
+    "endpoints": [
+        "/v0.4/traces",
+        "/v0.5/traces",
+        "/profiling/v1/input",
+        "/info",
+        "/evp_proxy/v2/",
+    ],
+    "client_drop_p0s": False,
+}
+
+
 @pytest.fixture
-def agent():
-    """A running fake agent HTTP server and the stream it records to."""
-    out = io.StringIO()
-    server = fake_agent.serve_http(0, fake_agent.Recorder(out=out))
-    yield server.server_address[1], out
-    server.shutdown()
-    server.server_close()
+def start_agent():
+    """Starts a fake agent HTTP server serving the given /info, and returns
+    its port and the stream it records to."""
+    servers = []
+
+    def start(info=INFO):
+        out = io.StringIO()
+        server = fake_agent.serve_http(0, fake_agent.Recorder(out=out), info)
+        servers.append(server)
+        return server.server_address[1], out
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture
+def agent(start_agent):
+    return start_agent()
 
 
 def _request(port, method, path, body=None, headers=None):
@@ -119,11 +145,50 @@ def test_cut_off_chunked_request_is_recorded(agent, rest):
     assert record.body.startswith(b"first")
 
 
-def test_info_lists_trace_endpoints(agent):
+def test_info_returns_the_extension_response(agent):
     port, _ = agent
-    status, payload = _request(port, "GET", "/info")
-    assert status == 200
-    assert set(payload["endpoints"]) == {"/v0.4/traces", "/v0.5/traces"}
+    assert _request(port, "GET", "/info") == (200, INFO)
+
+
+def test_load_info_reads_the_file(tmp_path):
+    info_file = tmp_path / "info.json"
+    info_file.write_text(json.dumps(INFO))
+    assert fake_agent._load_info(str(info_file)) == INFO
+
+
+def test_load_info_fails_without_the_file(tmp_path):
+    # No made-up fallback, which could hide endpoints the extension dropped.
+    with pytest.raises(RuntimeError, match="run_integration_tests.sh"):
+        fake_agent._load_info(str(tmp_path / "missing.json"))
+
+
+def test_unsupported_endpoint_returns_404(agent):
+    port, out = agent
+    status, payload = _request(port, "POST", "/not/in/info", body=b"{}")
+    assert status == 404
+    assert "error" in payload
+    (record,) = agent_log.parse_records(out.getvalue().splitlines())
+    assert record.fields["status"] == 404
+    assert not record.is_accepted_request
+
+
+def test_evp_proxy_serves_only_listed_paths(start_agent):
+    # As in the extension, /evp_proxy/v2/ is for discovery, not a prefix.
+    llmobs = "/evp_proxy/v2/api/v2/llmobs"
+    port, _ = start_agent({"endpoints": ["/evp_proxy/v2/", llmobs]})
+    assert _request(port, "POST", llmobs, body=b"{}")[0] == 200
+    unlisted = "/evp_proxy/v2/api/intake/llm-obs/v2/eval-metric"
+    assert _request(port, "POST", unlisted, body=b"{}")[0] == 404
+
+
+def test_rejected_trace_request_is_not_read_back(start_agent):
+    # If the extension drops an endpoint, its payloads must not satisfy the tests.
+    port, out = start_agent({"endpoints": ["/v0.4/traces"]})
+    assert _request(port, "PUT", "/v0.4/traces", body=b"\x90")[0] == 200
+    assert _request(port, "PUT", "/v0.5/traces", body=b"\x92\x90\x90")[0] == 404
+    accepted, rejected = agent_log.parse_records(out.getvalue().splitlines())
+    assert accepted.is_trace_request
+    assert not rejected.is_trace_request
 
 
 def test_lifecycle_record():
@@ -139,7 +204,7 @@ def test_dogstatsd_recorded_before_next_http_request():
     out = io.StringIO()
     recorder = fake_agent.Recorder(out=out)
     dogstatsd = fake_agent.DogStatsD(0, recorder)
-    server = fake_agent.serve_http(0, recorder, before_request=dogstatsd.drain)
+    server = fake_agent.serve_http(0, recorder, INFO, before_request=dogstatsd.drain)
     try:
         client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         client.sendto(
