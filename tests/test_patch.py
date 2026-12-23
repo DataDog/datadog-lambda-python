@@ -73,9 +73,9 @@ class TestPatchHTTPClients(unittest.TestCase):
 
         r = requests.get("https://www.datadoghq.com/")
         self.mock_get_dd_trace_context.assert_called()
-        self.assertEqual(r.request.headers[TraceHeader.TRACE_ID], "123")
-        self.assertEqual(r.request.headers[TraceHeader.PARENT_ID], "321")
-        self.assertEqual(r.request.headers[TraceHeader.SAMPLING_PRIORITY], "2")
+        assert r.request.headers[TraceHeader.TRACE_ID] == "123"
+        assert r.request.headers[TraceHeader.PARENT_ID] == "321"
+        assert r.request.headers[TraceHeader.SAMPLING_PRIORITY] == "2"
 
     def test_patch_requests_with_headers(self):
         _ensure_patch_requests()
@@ -83,10 +83,10 @@ class TestPatchHTTPClients(unittest.TestCase):
 
         r = requests.get("https://www.datadoghq.com/", headers={"key": "value"})
         self.mock_get_dd_trace_context.assert_called()
-        self.assertEqual(r.request.headers["key"], "value")
-        self.assertEqual(r.request.headers[TraceHeader.TRACE_ID], "123")
-        self.assertEqual(r.request.headers[TraceHeader.PARENT_ID], "321")
-        self.assertEqual(r.request.headers[TraceHeader.SAMPLING_PRIORITY], "2")
+        assert r.request.headers["key"] == "value"
+        assert r.request.headers[TraceHeader.TRACE_ID] == "123"
+        assert r.request.headers[TraceHeader.PARENT_ID] == "321"
+        assert r.request.headers[TraceHeader.SAMPLING_PRIORITY] == "2"
 
     def test_patch_requests_with_headers_none(self):
         _ensure_patch_requests()
@@ -94,9 +94,9 @@ class TestPatchHTTPClients(unittest.TestCase):
 
         r = requests.get("https://www.datadoghq.com/", headers=None)
         self.mock_get_dd_trace_context.assert_called()
-        self.assertEqual(r.request.headers[TraceHeader.TRACE_ID], "123")
-        self.assertEqual(r.request.headers[TraceHeader.PARENT_ID], "321")
-        self.assertEqual(r.request.headers[TraceHeader.SAMPLING_PRIORITY], "2")
+        assert r.request.headers[TraceHeader.TRACE_ID] == "123"
+        assert r.request.headers[TraceHeader.PARENT_ID] == "321"
+        assert r.request.headers[TraceHeader.SAMPLING_PRIORITY] == "2"
 
 
 @patch("datadog_lambda.patch.patch_all_dd")
