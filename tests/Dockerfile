@@ -16,9 +16,8 @@ COPY pyproject.toml .
 COPY poetry.lock .
 COPY README.md .
 COPY datadog_lambda/__init__.py datadog_lambda/__init__.py 
-COPY tests/constraints.txt tests/constraints.txt
 
-RUN pip install .[dev] -c tests/constraints.txt
+RUN pip install .[dev]
 
 # Install datadog-lambda with dev dependencies from local
 COPY . .
