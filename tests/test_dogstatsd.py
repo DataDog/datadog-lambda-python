@@ -32,15 +32,15 @@ class TestDogStatsd(unittest.TestCase):
         return statsd.socket.recv(*args, **kwargs)
 
     def test_init(self):
-        self.assertEqual(statsd.host, "localhost")
-        self.assertEqual(statsd.port, 8125)
-        self.assertEqual(statsd.encoding, "utf-8")
+        assert statsd.host == "localhost"
+        assert statsd.port == 8125
+        assert statsd.encoding == "utf-8"
 
     def _checkOnlyOneMetric(self, value):
         payload = self.recv()
         metrics = payload.split("\n")
-        self.assertEqual(len(metrics), 1)
-        self.assertEqual(value, metrics[0])
+        assert len(metrics) == 1
+        assert value == metrics[0]
 
     def test_distribution_no_tags(self):
         statsd.distribution("my.test.metric", 3)

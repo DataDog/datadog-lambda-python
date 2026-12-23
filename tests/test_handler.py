@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.utils import get_mock_context
+import pytest
 
 
 class TestHandler(unittest.TestCase):
@@ -13,7 +14,7 @@ class TestHandler(unittest.TestCase):
                 del sys.modules[mod]
 
     def test_dd_lambda_handler_env_var_none(self):
-        with self.assertRaises(Exception) as context:
+        with pytest.raises(Exception) as context:
             import datadog_lambda.handler as handler
 
             assert context.exception == handler.HandlerError(
@@ -22,7 +23,7 @@ class TestHandler(unittest.TestCase):
 
     @patch.dict(os.environ, {"DD_LAMBDA_HANDLER": "malformed"}, clear=True)
     def test_dd_lambda_handler_env_var_malformed(self):
-        with self.assertRaises(Exception) as context:
+        with pytest.raises(Exception) as context:
             import datadog_lambda.handler as handler
 
             assert context.exception == handler.HandlerError(
@@ -33,7 +34,7 @@ class TestHandler(unittest.TestCase):
     @patch("datadog_lambda.tracing.emit_telemetry_on_exception_outside_of_handler")
     @patch("time.time_ns", return_value=42)
     def test_exception_importing_module(self, mock_time, mock_emit_telemetry):
-        with self.assertRaises(ModuleNotFoundError) as test_context:
+        with pytest.raises(ModuleNotFoundError) as test_context:
             import datadog_lambda.handler
 
         mock_emit_telemetry.assert_called_once_with(
@@ -47,7 +48,7 @@ class TestHandler(unittest.TestCase):
     def test_exception_getting_handler_func(
         self, mock_time, mock_emit_telemetry, mock_import
     ):
-        with self.assertRaises(AttributeError) as test_context:
+        with pytest.raises(AttributeError) as test_context:
             import datadog_lambda.handler
 
         mock_emit_telemetry.assert_called_once_with(

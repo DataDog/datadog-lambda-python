@@ -292,47 +292,33 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
     def test_without_datadog_trace_headers(self):
         lambda_ctx = get_mock_context()
         ctx, source, event_source = extract_dd_trace_context({}, lambda_ctx)
-        self.assertEqual(source, "xray")
-        self.assertEqual(
-            ctx,
-            Context(
-                trace_id=int(fake_xray_header_value_root_decimal),
-                span_id=int(fake_xray_header_value_parent_decimal),
-                sampling_priority=2,
-            ),
+        assert source == "xray"
+        assert ctx == Context(
+            trace_id=int(fake_xray_header_value_root_decimal),
+            span_id=int(fake_xray_header_value_parent_decimal),
+            sampling_priority=2,
         )
-        self.assertDictEqual(
-            get_dd_trace_context(),
-            {
-                TraceHeader.TRACE_ID: fake_xray_header_value_root_decimal,
-                TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
-                TraceHeader.SAMPLING_PRIORITY: "2",
-            },
-            {},
-        )
+        assert get_dd_trace_context() == {
+            TraceHeader.TRACE_ID: fake_xray_header_value_root_decimal,
+            TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
+            TraceHeader.SAMPLING_PRIORITY: "2",
+        }, {}
 
     @with_trace_propagation_style("datadog")
     def test_with_non_object_event(self):
         lambda_ctx = get_mock_context()
         ctx, source, event_source = extract_dd_trace_context(b"", lambda_ctx)
-        self.assertEqual(source, "xray")
-        self.assertEqual(
-            ctx,
-            Context(
-                trace_id=int(fake_xray_header_value_root_decimal),
-                span_id=int(fake_xray_header_value_parent_decimal),
-                sampling_priority=2,
-            ),
+        assert source == "xray"
+        assert ctx == Context(
+            trace_id=int(fake_xray_header_value_root_decimal),
+            span_id=int(fake_xray_header_value_parent_decimal),
+            sampling_priority=2,
         )
-        self.assertDictEqual(
-            get_dd_trace_context(),
-            {
-                TraceHeader.TRACE_ID: fake_xray_header_value_root_decimal,
-                TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
-                TraceHeader.SAMPLING_PRIORITY: "2",
-            },
-            {},
-        )
+        assert get_dd_trace_context() == {
+            TraceHeader.TRACE_ID: fake_xray_header_value_root_decimal,
+            TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
+            TraceHeader.SAMPLING_PRIORITY: "2",
+        }, {}
 
     @with_trace_propagation_style("datadog")
     def test_with_incomplete_datadog_trace_headers(self):
@@ -341,23 +327,17 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
             {"headers": {TraceHeader.TRACE_ID: "123"}},
             lambda_ctx,
         )
-        self.assertEqual(source, "xray")
-        self.assertEqual(
-            ctx,
-            Context(
-                trace_id=int(fake_xray_header_value_root_decimal),
-                span_id=int(fake_xray_header_value_parent_decimal),
-                sampling_priority=2,
-            ),
+        assert source == "xray"
+        assert ctx == Context(
+            trace_id=int(fake_xray_header_value_root_decimal),
+            span_id=int(fake_xray_header_value_parent_decimal),
+            sampling_priority=2,
         )
-        self.assertDictEqual(
-            get_dd_trace_context(),
-            {
-                TraceHeader.TRACE_ID: fake_xray_header_value_root_decimal,
-                TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
-                TraceHeader.SAMPLING_PRIORITY: "2",
-            },
-        )
+        assert get_dd_trace_context() == {
+            TraceHeader.TRACE_ID: fake_xray_header_value_root_decimal,
+            TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
+            TraceHeader.SAMPLING_PRIORITY: "2",
+        }
 
     def common_tests_with_trace_context_extraction_injection(
         self, headers, event_containing_headers, lambda_context=get_mock_context()
@@ -366,9 +346,9 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
             event_containing_headers,
             lambda_context,
         )
-        self.assertEqual(source, "event")
+        assert source == "event"
         expected_context = propagator.extract(headers)
-        self.assertEqual(ctx, expected_context)
+        assert ctx == expected_context
         create_dd_dummy_metadata_subsegment(ctx, XraySubsegment.TRACE_KEY)
         self.mock_send_segment.assert_called()
         self.mock_send_segment.assert_called_with(
@@ -380,7 +360,7 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
         expected_headers = {}
         propagator.inject(expected_context, expected_headers)
         dd_context_headers = get_dd_trace_context()
-        self.assertDictEqual(expected_headers, dd_context_headers)
+        assert expected_headers == dd_context_headers
 
     @with_trace_propagation_style("datadog")
     def test_with_complete_datadog_trace_headers(self):
@@ -438,8 +418,8 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
 
         ctx, source, _ = extract_dd_trace_context(event, lambda_ctx)
 
-        self.assertEqual(source, "event")
-        self.assertEqual(ctx, Context(trace_id=123, span_id=321, sampling_priority=1))
+        assert source == "event"
+        assert ctx == Context(trace_id=123, span_id=321, sampling_priority=1)
 
     @with_trace_propagation_style("datadog")
     def test_with_extractor_function(self):
@@ -464,23 +444,17 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
             lambda_ctx,
             extractor=extractor_foo,
         )
-        self.assertEqual(ctx_source, "event")
-        self.assertEqual(
-            ctx,
-            Context(
-                trace_id=123,
-                span_id=321,
-                sampling_priority=1,
-            ),
+        assert ctx_source == "event"
+        assert ctx == Context(
+            trace_id=123,
+            span_id=321,
+            sampling_priority=1,
         )
-        self.assertDictEqual(
-            get_dd_trace_context(),
-            {
-                TraceHeader.TRACE_ID: "123",
-                TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
-                TraceHeader.SAMPLING_PRIORITY: "1",
-            },
-        )
+        assert get_dd_trace_context() == {
+            TraceHeader.TRACE_ID: "123",
+            TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
+            TraceHeader.SAMPLING_PRIORITY: "1",
+        }
 
     @with_trace_propagation_style("datadog")
     def test_graceful_fail_of_extractor_function(self):
@@ -499,23 +473,17 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
             lambda_ctx,
             extractor=extractor_raiser,
         )
-        self.assertEqual(ctx_source, "xray")
-        self.assertEqual(
-            ctx,
-            Context(
-                trace_id=int(fake_xray_header_value_root_decimal),
-                span_id=int(fake_xray_header_value_parent_decimal),
-                sampling_priority=2,
-            ),
+        assert ctx_source == "xray"
+        assert ctx == Context(
+            trace_id=int(fake_xray_header_value_root_decimal),
+            span_id=int(fake_xray_header_value_parent_decimal),
+            sampling_priority=2,
         )
-        self.assertDictEqual(
-            get_dd_trace_context(),
-            {
-                TraceHeader.TRACE_ID: fake_xray_header_value_root_decimal,
-                TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
-                TraceHeader.SAMPLING_PRIORITY: "2",
-            },
-        )
+        assert get_dd_trace_context() == {
+            TraceHeader.TRACE_ID: fake_xray_header_value_root_decimal,
+            TraceHeader.PARENT_ID: fake_xray_header_value_parent_decimal,
+            TraceHeader.SAMPLING_PRIORITY: "2",
+        }
 
     @with_trace_propagation_style("datadog")
     def test_with_sqs_distributed_datadog_trace_data(self):
@@ -646,7 +614,7 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
         context = propagator.extract(headers)
         context.span_id = fake_xray_header_value_parent_decimal
         propagator.inject(context, extract_headers)
-        self.assertDictEqual(extract_headers, get_dd_trace_context())
+        assert extract_headers == get_dd_trace_context()
 
     def test_with_complete_datadog_trace_headers_with_trigger_tags(self):
         trigger_tags = {
@@ -702,8 +670,8 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
             sampling_priority=1,
         )
 
-        self.assertEqual(ctx, expected_context)
-        self.assertEqual(source, "event")
+        assert ctx == expected_context
+        assert source == "event"
 
     def _test_step_function_trace_data_common(
         self, event, expected_trace_id, expected_span_id, expected_tid
@@ -725,9 +693,9 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
 
         ctx, source, _ = extract_dd_trace_context(event, lambda_ctx)
 
-        self.assertEqual(source, "event")
-        self.assertEqual(ctx, expected_context)
-        self.assertEqual(get_dd_trace_context(), expected_headers)
+        assert source == "event"
+        assert ctx == expected_context
+        assert get_dd_trace_context() == expected_headers
 
         create_dd_dummy_metadata_subsegment(ctx, XraySubsegment.TRACE_KEY)
         self.mock_send_segment.assert_called_with(
@@ -832,8 +800,8 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
 
         ctx, source, _ = extract_dd_trace_context(sfn_event, lambda_ctx)
 
-        self.assertEqual(source, "event")
-        self.assertEqual(ctx, expected_context)
+        assert source == "event"
+        assert ctx == expected_context
 
     @with_trace_propagation_style("datadog")
     def test_step_function_trace_data_input_without_datadog(self):
@@ -1137,36 +1105,23 @@ class TestExtractAndGetDDTraceContext(unittest.TestCase):
 
 class TestXRayContextConversion(unittest.TestCase):
     def test_convert_xray_trace_id(self):
-        self.assertEqual(
-            _convert_xray_trace_id("00000000e1be46a994272793"), 7043144561403045779
-        )
+        assert _convert_xray_trace_id("00000000e1be46a994272793") == 7043144561403045779
 
-        self.assertEqual(
-            _convert_xray_trace_id("bd862e3fe1be46a994272793"), 7043144561403045779
-        )
+        assert _convert_xray_trace_id("bd862e3fe1be46a994272793") == 7043144561403045779
 
-        self.assertEqual(
-            _convert_xray_trace_id("ffffffffffffffffffffffff"),
-            9223372036854775807,  # 0x7FFFFFFFFFFFFFFF
-        )
+        assert _convert_xray_trace_id("ffffffffffffffffffffffff") == 9223372036854775807
 
     def test_convert_xray_entity_id(self):
-        self.assertEqual(
-            _convert_xray_entity_id("53995c3f42cd8ad8"), 6023947403358210776
-        )
+        assert _convert_xray_entity_id("53995c3f42cd8ad8") == 6023947403358210776
 
-        self.assertEqual(
-            _convert_xray_entity_id("1000000000000000"), 1152921504606846976
-        )
+        assert _convert_xray_entity_id("1000000000000000") == 1152921504606846976
 
-        self.assertEqual(
-            _convert_xray_entity_id("ffffffffffffffff"), 18446744073709551615
-        )
+        assert _convert_xray_entity_id("ffffffffffffffff") == 18446744073709551615
 
     def test_convert_xray_sampling(self):
-        self.assertEqual(_convert_xray_sampling(True), SamplingPriority.USER_KEEP)
+        assert _convert_xray_sampling(True) == SamplingPriority.USER_KEEP
 
-        self.assertEqual(_convert_xray_sampling(False), SamplingPriority.USER_REJECT)
+        assert _convert_xray_sampling(False) == SamplingPriority.USER_REJECT
 
 
 class TestLogsInjection(unittest.TestCase):
@@ -1189,8 +1144,8 @@ class TestLogsInjection(unittest.TestCase):
     def test_set_correlation_ids(self):
         set_correlation_ids()
         span = tracer.current_span()
-        self.assertEqual(span.trace_id, int(fake_xray_header_value_root_decimal))
-        self.assertEqual(span.parent_id, int(fake_xray_header_value_parent_decimal))
+        assert span.trace_id == int(fake_xray_header_value_root_decimal)
+        assert span.parent_id == int(fake_xray_header_value_parent_decimal)
         span.finish()
 
     @patch("datadog_lambda.config.Config.trace_enabled", False)
@@ -1237,14 +1192,14 @@ class TestFunctionSpanTags(unittest.TestCase):
             trigger_tags={},
             span_pointers=None,
         )
-        self.assertEqual(span.get_tag("function_arn"), function_arn)
-        self.assertEqual(span.get_tag("function_version"), "$LATEST")
-        self.assertEqual(span.get_tag("resource_names"), "Function")
-        self.assertEqual(span.get_tag("functionname"), "function")
+        assert span.get_tag("function_arn") == function_arn
+        assert span.get_tag("function_version") == "$LATEST"
+        assert span.get_tag("resource_names") == "Function"
+        assert span.get_tag("functionname") == "function"
         try:
-            self.assertEqual(Span._get_links(span), [])
+            assert Span._get_links(span) == []
         except:
-            self.assertEqual(span._links, [])
+            assert span._links == []
 
     def test_function_with_version(self):
         function_version = "1"
@@ -1260,10 +1215,10 @@ class TestFunctionSpanTags(unittest.TestCase):
             merge_xray_traces=False,
             trigger_tags={},
         )
-        self.assertEqual(span.get_tag("function_arn"), function_arn)
-        self.assertEqual(span.get_tag("function_version"), function_version)
-        self.assertEqual(span.get_tag("resource_names"), "Function")
-        self.assertEqual(span.get_tag("functionname"), "function")
+        assert span.get_tag("function_arn") == function_arn
+        assert span.get_tag("function_version") == function_version
+        assert span.get_tag("resource_names") == "Function"
+        assert span.get_tag("functionname") == "function"
 
     def test_function_with_alias(self):
         function_alias = "alias"
@@ -1277,10 +1232,10 @@ class TestFunctionSpanTags(unittest.TestCase):
             merge_xray_traces=False,
             trigger_tags={},
         )
-        self.assertEqual(span.get_tag("function_arn"), function_arn)
-        self.assertEqual(span.get_tag("function_version"), function_alias)
-        self.assertEqual(span.get_tag("resource_names"), "Function")
-        self.assertEqual(span.get_tag("functionname"), "function")
+        assert span.get_tag("function_arn") == function_arn
+        assert span.get_tag("function_version") == function_alias
+        assert span.get_tag("resource_names") == "Function"
+        assert span.get_tag("functionname") == "function"
 
     def test_function_with_trigger_tags(self):
         ctx = get_mock_context()
@@ -1293,12 +1248,10 @@ class TestFunctionSpanTags(unittest.TestCase):
             merge_xray_traces=False,
             trigger_tags={"function_trigger.event_source": "cloudwatch-logs"},
         )
-        self.assertEqual(span.get_tag("function_arn"), function_arn)
-        self.assertEqual(span.get_tag("resource_names"), "Function")
-        self.assertEqual(span.get_tag("functionname"), "function")
-        self.assertEqual(
-            span.get_tag("function_trigger.event_source"), "cloudwatch-logs"
-        )
+        assert span.get_tag("function_arn") == function_arn
+        assert span.get_tag("resource_names") == "Function"
+        assert span.get_tag("functionname") == "function"
+        assert span.get_tag("function_trigger.event_source") == "cloudwatch-logs"
 
     def test_function_with_span_pointers(self):
         ctx = get_mock_context()
@@ -1343,11 +1296,11 @@ class TestFunctionSpanTags(unittest.TestCase):
                 {"extra": "stuff"},
             ),
         ]
-        self.assertEqual(len(actual_links), len(expected_links))
+        assert len(actual_links) == len(expected_links)
         for actual, expected in zip(actual_links, expected_links):
-            self.assertEqual(actual.trace_id, expected.trace_id)
-            self.assertEqual(actual.span_id, expected.span_id)
-            self.assertEqual(actual.attributes, expected.attributes)
+            assert actual.trace_id == expected.trace_id
+            assert actual.span_id == expected.span_id
+            assert actual.attributes == expected.attributes
 
 
 class TestSetTraceRootSpan(unittest.TestCase):
@@ -1455,26 +1408,26 @@ class TestServiceMapping(unittest.TestCase):
     def test_create_service_mapping_invalid_input(self):
         # Test case where the input is a string without a colon to split on
         val = "api1"
-        self.assertEqual(create_service_mapping(val), {})
+        assert create_service_mapping(val) == {}
 
         # Test case where the input is an empty string
         val = ""
-        self.assertEqual(create_service_mapping(val), {})
+        assert create_service_mapping(val) == {}
 
         # Test case where the key and value are identical
         val = "api1:api1"
-        self.assertEqual(create_service_mapping(val), {})
+        assert create_service_mapping(val) == {}
 
         # Test case where the key or value is missing
         val = ":api1"
-        self.assertEqual(create_service_mapping(val), {})
+        assert create_service_mapping(val) == {}
         val = "api1:"
-        self.assertEqual(create_service_mapping(val), {})
+        assert create_service_mapping(val) == {}
 
     def test_create_service_mapping(self):
         val = "api1:service1,api2:service2"
         expected_output = {"api1": "service1", "api2": "service2"}
-        self.assertEqual(create_service_mapping(val), expected_output)
+        assert create_service_mapping(val) == expected_output
 
     def test_get_service_mapping(self):
         self.monkeypatch.setenv("DD_SERVICE_MAPPING", "api1:service1,api2:service2")
@@ -1482,12 +1435,12 @@ class TestServiceMapping(unittest.TestCase):
         self.set_service_mapping(
             create_service_mapping(os.environ["DD_SERVICE_MAPPING"])
         )
-        self.assertEqual(self.get_service_mapping(), expected_output)
+        assert self.get_service_mapping() == expected_output
 
     def test_set_service_mapping(self):
         new_service_mapping = {"api3": "service3", "api4": "service4"}
         self.set_service_mapping(new_service_mapping)
-        self.assertEqual(self.get_service_mapping(), new_service_mapping)
+        assert self.get_service_mapping() == new_service_mapping
 
     @patch("datadog_lambda.config.Config.service", None)
     def test_determine_service_name(self):
@@ -1499,78 +1452,78 @@ class TestServiceMapping(unittest.TestCase):
 
         # Case where specific key is in the service mapping
         specific_key = "api1"
-        self.assertEqual(
+        assert (
             determine_service_name(
                 self.get_service_mapping(), specific_key, "lambda_url", "default"
-            ),
-            "service1",
+            )
+            == "service1"
         )
 
         # Case where specific key is not in the service mapping, but generic key is
         specific_key = "api3"
-        self.assertEqual(
+        assert (
             determine_service_name(
                 self.get_service_mapping(), specific_key, "api2", "default"
-            ),
-            "service2",
+            )
+            == "service2"
         )
 
         # Case where neither specific nor generic keys are in the service mapping
         specific_key = "api3"
-        self.assertEqual(
+        assert (
             determine_service_name(
                 self.get_service_mapping(), specific_key, "api3", "default"
-            ),
-            "default",
+            )
+            == "default"
         )
 
         # Test with DD_TRACE_AWS_SERVICE_REPRESENTATION_ENABLED disabled
         with patch(
             "datadog_lambda.config.Config.aws_service_representation_enabled", False
         ):
-            self.assertEqual(
+            assert (
                 determine_service_name(
                     self.get_service_mapping(),
                     "api4",
                     "api4",
                     "extracted",
                     "fallback",
-                ),
-                "fallback",
+                )
+                == "fallback"
             )
 
         # Test with DD_TRACE_AWS_SERVICE_REPRESENTATION_ENABLED enabled (default)
         with patch(
             "datadog_lambda.config.Config.aws_service_representation_enabled", True
         ):
-            self.assertEqual(
+            assert (
                 determine_service_name(
                     self.get_service_mapping(),
                     "api4",
                     "api4",
                     "extracted",
                     "fallback",
-                ),
-                "extracted",
+                )
+                == "extracted"
             )
 
             # Test with empty extracted key
-            self.assertEqual(
+            assert (
                 determine_service_name(
                     self.get_service_mapping(), "api4", "api4", "  ", "fallback"
-                ),
-                "fallback",
+                )
+                == "fallback"
             )
 
     def test_determine_service_name_with_remove_integration_flag(self):
         # By default (flag off), inferred spans use the AWS resource name even
         # when DD_SERVICE is set.
         with patch("datadog_lambda.config.Config.service", "my-service"):
-            self.assertEqual(
+            assert (
                 determine_service_name(
                     {}, "queue-name", "lambda_sqs", "queue-name", "sqs"
-                ),
-                "queue-name",
+                )
+                == "queue-name"
             )
 
             # With DD_TRACE_REMOVE_INTEGRATION_SERVICE_NAMES_ENABLED, inferred
@@ -1580,23 +1533,23 @@ class TestServiceMapping(unittest.TestCase):
                 "remove_integration_service_names_enabled",
                 True,
             ):
-                self.assertEqual(
+                assert (
                     determine_service_name(
                         {}, "queue-name", "lambda_sqs", "queue-name", "sqs"
-                    ),
-                    "my-service",
+                    )
+                    == "my-service"
                 )
 
                 # An explicit service mapping still wins over DD_SERVICE.
-                self.assertEqual(
+                assert (
                     determine_service_name(
                         {"lambda_sqs": "mapped-service"},
                         "queue-name",
                         "lambda_sqs",
                         "queue-name",
                         "sqs",
-                    ),
-                    "mapped-service",
+                    )
+                    == "mapped-service"
                 )
 
                 # DD_SERVICE is used even when AWS service representation is
@@ -1606,11 +1559,11 @@ class TestServiceMapping(unittest.TestCase):
                     "aws_service_representation_enabled",
                     False,
                 ):
-                    self.assertEqual(
+                    assert (
                         determine_service_name(
                             {}, "queue-name", "lambda_sqs", "queue-name", "sqs"
-                        ),
-                        "my-service",
+                        )
+                        == "my-service"
                     )
 
         # When DD_SERVICE is not set, the flag has no effect (resource name).
@@ -1620,11 +1573,11 @@ class TestServiceMapping(unittest.TestCase):
                 "remove_integration_service_names_enabled",
                 True,
             ):
-                self.assertEqual(
+                assert (
                     determine_service_name(
                         {}, "queue-name", "lambda_sqs", "queue-name", "sqs"
-                    ),
-                    "queue-name",
+                    )
+                    == "queue-name"
                 )
 
     def test_remaps_all_inferred_span_service_names_from_api_gateway_event(self):
@@ -1639,7 +1592,7 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.service, "new-name")
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1647,7 +1600,7 @@ class TestServiceMapping(unittest.TestCase):
             "domainName"
         ] = "different.execute-api.us-east-2.amazonaws.com"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.service, "new-name")
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_api_gateway_event(
         self,
@@ -1663,15 +1616,13 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.service, "new-name")
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
         event2["requestContext"]["apiId"] = "different"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(
-            span2.service, "70ixmpl4fl.execute-api.us-east-2.amazonaws.com"
-        )
+        assert span2.service == "70ixmpl4fl.execute-api.us-east-2.amazonaws.com"
 
     def test_remaps_specific_inferred_span_service_names_from_api_gateway_websocket_event(
         self,
@@ -1686,17 +1637,15 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.apigateway.websocket")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.apigateway.websocket"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
         event2["requestContext"]["apiId"] = "different"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.apigateway.websocket")
-        self.assertEqual(
-            span2.service, "p62c47itsb.execute-api.eu-west-1.amazonaws.com"
-        )
+        assert span2.get_tag("operation_name") == "aws.apigateway.websocket"
+        assert span2.service == "p62c47itsb.execute-api.eu-west-1.amazonaws.com"
 
     def test_remaps_specific_inferred_span_service_names_from_api_gateway_http_event(
         self,
@@ -1711,15 +1660,13 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.service, "new-name")
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
         event2["requestContext"]["apiId"] = "different"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(
-            span2.service, "x02yirxc7a.execute-api.eu-west-1.amazonaws.com"
-        )
+        assert span2.service == "x02yirxc7a.execute-api.eu-west-1.amazonaws.com"
 
     def test_remaps_all_inferred_span_service_names_from_lambda_url_event(self):
         self.set_service_mapping({"lambda_url": "new-name"})
@@ -1732,8 +1679,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.lambda.url")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.lambda.url"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1741,8 +1688,8 @@ class TestServiceMapping(unittest.TestCase):
             "domainName"
         ] = "different.lambda-url.eu-south-1.amazonaws.com"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.lambda.url")
-        self.assertEqual(span2.service, "new-name")
+        assert span2.get_tag("operation_name") == "aws.lambda.url"
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_lambda_url_event(
         self,
@@ -1757,17 +1704,15 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.lambda.url")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.lambda.url"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
         event2["requestContext"]["apiId"] = "different"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.lambda.url")
-        self.assertEqual(
-            span2.service, "a8hyhsshac.lambda-url.eu-south-1.amazonaws.com"
-        )
+        assert span2.get_tag("operation_name") == "aws.lambda.url"
+        assert span2.service == "a8hyhsshac.lambda-url.eu-south-1.amazonaws.com"
 
     def test_remaps_all_inferred_span_service_names_from_sqs_event(self):
         self.set_service_mapping({"lambda_sqs": "new-name"})
@@ -1780,8 +1725,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.sqs")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.sqs"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1789,8 +1734,8 @@ class TestServiceMapping(unittest.TestCase):
             "eventSourceARN"
         ] = "arn:aws:sqs:eu-west-1:123456789012:different-sqs-url"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.sqs")
-        self.assertEqual(span2.service, "new-name")
+        assert span2.get_tag("operation_name") == "aws.sqs"
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_sqs_event(self):
         self.set_service_mapping({"InferredSpansQueueNode": "new-name"})
@@ -1803,8 +1748,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.sqs")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.sqs"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1812,8 +1757,8 @@ class TestServiceMapping(unittest.TestCase):
             "eventSourceARN"
         ] = "arn:aws:sqs:eu-west-1:123456789012:different-sqs-url"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.sqs")
-        self.assertEqual(span2.service, "different-sqs-url")
+        assert span2.get_tag("operation_name") == "aws.sqs"
+        assert span2.service == "different-sqs-url"
 
     def test_create_inferred_span_uses_dd_service_with_remove_integration_flag(
         self,
@@ -1833,8 +1778,8 @@ class TestServiceMapping(unittest.TestCase):
             True,
         ):
             span = create_inferred_span(original_event, ctx)
-        self.assertEqual(span.get_tag("operation_name"), "aws.sqs")
-        self.assertEqual(span.service, "my-dd-service")
+        assert span.get_tag("operation_name") == "aws.sqs"
+        assert span.service == "my-dd-service"
 
     def test_remaps_all_inferred_span_service_names_from_sns_event(self):
         self.set_service_mapping({"lambda_sns": "new-name"})
@@ -1847,8 +1792,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.sns")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.sns"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1856,8 +1801,8 @@ class TestServiceMapping(unittest.TestCase):
             "TopicArn"
         ] = "arn:aws:sns:us-west-2:123456789012:different-sns-topic"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.sns")
-        self.assertEqual(span2.service, "new-name")
+        assert span2.get_tag("operation_name") == "aws.sns"
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_sns_event(self):
         self.set_service_mapping({"serverlessTracingTopicPy": "new-name"})
@@ -1870,8 +1815,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.sns")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.sns"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1879,8 +1824,8 @@ class TestServiceMapping(unittest.TestCase):
             "TopicArn"
         ] = "arn:aws:sns:us-west-2:123456789012:different-sns-topic"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.sns")
-        self.assertEqual(span2.service, "different-sns-topic")
+        assert span2.get_tag("operation_name") == "aws.sns"
+        assert span2.service == "different-sns-topic"
 
     def test_remaps_all_inferred_span_service_names_from_kinesis_event(self):
         self.set_service_mapping({"lambda_kinesis": "new-name"})
@@ -1893,8 +1838,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.kinesis")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.kinesis"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1902,8 +1847,8 @@ class TestServiceMapping(unittest.TestCase):
             "eventSourceARN"
         ] = "arn:aws:kinesis:eu-west-1:601427279990:stream/differentKinesisStream"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.kinesis")
-        self.assertEqual(span2.service, "new-name")
+        assert span2.get_tag("operation_name") == "aws.kinesis"
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_kinesis_event(self):
         self.set_service_mapping({"Different_EXAMPLE": "new-name"})
@@ -1916,8 +1861,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.kinesis")
-        self.assertEqual(span1.service, "kinesisStream")
+        assert span1.get_tag("operation_name") == "aws.kinesis"
+        assert span1.service == "kinesisStream"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1925,8 +1870,8 @@ class TestServiceMapping(unittest.TestCase):
             "eventSourceARN"
         ] = "arn:aws:kinesis:eu-west-1:601427279990:stream/DifferentKinesisStream"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.kinesis")
-        self.assertEqual(span2.service, "DifferentKinesisStream")
+        assert span2.get_tag("operation_name") == "aws.kinesis"
+        assert span2.service == "DifferentKinesisStream"
 
     def test_remaps_all_inferred_span_service_names_from_s3_event(self):
         self.set_service_mapping({"lambda_s3": "new-name"})
@@ -1939,8 +1884,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.s3")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.s3"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1948,8 +1893,8 @@ class TestServiceMapping(unittest.TestCase):
             "arn"
         ] = "arn:aws:s3:::different-example-bucket"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.s3")
-        self.assertEqual(span2.service, "new-name")
+        assert span2.get_tag("operation_name") == "aws.s3"
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_s3_event(self):
         self.set_service_mapping({"example-bucket": "new-name"})
@@ -1962,15 +1907,15 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.s3")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.s3"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
         event2["Records"][0]["s3"]["bucket"]["name"] = "different-example-bucket"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.s3")
-        self.assertEqual(span2.service, "different-example-bucket")
+        assert span2.get_tag("operation_name") == "aws.s3"
+        assert span2.service == "different-example-bucket"
 
     def test_remaps_all_inferred_span_service_names_from_dynamodb_event(self):
         self.set_service_mapping({"lambda_dynamodb": "new-name"})
@@ -1983,8 +1928,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.dynamodb")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.dynamodb"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -1992,8 +1937,8 @@ class TestServiceMapping(unittest.TestCase):
             "eventSourceARN"
         ] = "arn:aws:dynamodb:us-east-1:123456789012:table/DifferentExampleTableWithStream/stream/2015-06-27T00:48:05.899"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.dynamodb")
-        self.assertEqual(span2.service, "new-name")
+        assert span2.get_tag("operation_name") == "aws.dynamodb"
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_dynamodb_event(self):
         self.set_service_mapping({"ExampleTableWithStream": "new-name"})
@@ -2006,8 +1951,8 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.dynamodb")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.dynamodb"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
@@ -2015,8 +1960,8 @@ class TestServiceMapping(unittest.TestCase):
             "eventSourceARN"
         ] = "arn:aws:dynamodb:us-east-1:123456789012:table/DifferentExampleTableWithStream/stream/2015-06-27T00:48:05.899"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.dynamodb")
-        self.assertEqual(span2.service, "DifferentExampleTableWithStream")
+        assert span2.get_tag("operation_name") == "aws.dynamodb"
+        assert span2.service == "DifferentExampleTableWithStream"
 
     def test_remaps_all_inferred_span_service_names_from_eventbridge_event(self):
         self.set_service_mapping({"lambda_eventbridge": "new-name"})
@@ -2029,15 +1974,15 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.eventbridge")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.eventbridge"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
         event2["source"] = "different.eventbridge.custom.event.sender"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.eventbridge")
-        self.assertEqual(span2.service, "new-name")
+        assert span2.get_tag("operation_name") == "aws.eventbridge"
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_eventbridge_event(
         self,
@@ -2052,15 +1997,15 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.eventbridge")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.eventbridge"
+        assert span1.service == "new-name"
 
         # Testing the second event
         event2 = copy.deepcopy(original_event)
         event2["source"] = "different.eventbridge.custom.event.sender"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.eventbridge")
-        self.assertEqual(span2.service, "different.eventbridge.custom.event.sender")
+        assert span2.get_tag("operation_name") == "aws.eventbridge"
+        assert span2.service == "different.eventbridge.custom.event.sender"
 
     def test_remaps_all_inferred_span_service_names_from_alb_event(self):
         self.set_service_mapping({"lambda_alb": "new-name"})
@@ -2071,14 +2016,14 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.alb")
-        self.assertEqual(span1.service, "new-name")
+        assert span1.get_tag("operation_name") == "aws.alb"
+        assert span1.service == "new-name"
 
         event2 = copy.deepcopy(original_event)
         event2["headers"]["host"] = "different-alb.us-east-2.elb.amazonaws.com"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.alb")
-        self.assertEqual(span2.service, "new-name")
+        assert span2.get_tag("operation_name") == "aws.alb"
+        assert span2.service == "new-name"
 
     def test_remaps_specific_inferred_span_service_names_from_alb_event(self):
         host = "lambda-alb-123578498.us-east-2.elb.amazonaws.com"
@@ -2090,14 +2035,14 @@ class TestServiceMapping(unittest.TestCase):
         ctx.aws_request_id = "123"
 
         span1 = create_inferred_span(original_event, ctx)
-        self.assertEqual(span1.get_tag("operation_name"), "aws.alb")
-        self.assertEqual(span1.service, "mapped-alb-service")
+        assert span1.get_tag("operation_name") == "aws.alb"
+        assert span1.service == "mapped-alb-service"
 
         event2 = copy.deepcopy(original_event)
         event2["headers"]["host"] = "other-alb.us-east-2.elb.amazonaws.com"
         span2 = create_inferred_span(event2, ctx)
-        self.assertEqual(span2.get_tag("operation_name"), "aws.alb")
-        self.assertEqual(span2.service, "other-alb.us-east-2.elb.amazonaws.com")
+        assert span2.get_tag("operation_name") == "aws.alb"
+        assert span2.service == "other-alb.us-east-2.elb.amazonaws.com"
 
 
 class TestAlbInferredSpan(unittest.TestCase):
@@ -2119,28 +2064,25 @@ class TestAlbInferredSpan(unittest.TestCase):
 
         span = create_inferred_span(event, ctx)
 
-        self.assertIsNotNone(span)
-        self.assertEqual(span.name, "aws.alb")
-        self.assertEqual(span.span_type, "http")
-        self.assertEqual(span.service, self.ALB_HOST)
-        self.assertEqual(span.resource, "GET /lambda")
-        self.assertEqual(span.get_tag("operation_name"), "aws.alb")
-        self.assertEqual(span.get_tag("span.kind"), "server")
-        self.assertEqual(span.get_tag("http.method"), "GET")
-        self.assertEqual(
-            span.get_tag("http.url"),
-            "http://%s/lambda" % self.ALB_HOST,
-        )
-        self.assertEqual(span.get_tag("http.useragent"), self.ALB_USER_AGENT)
-        self.assertEqual(span.get_tag("endpoint"), "/lambda")
-        self.assertEqual(span.get_tag("resource_names"), "GET /lambda")
-        self.assertEqual(span.get_tag("request_id"), "123")
-        self.assertEqual(span.get_tag("_inferred_span.synchronicity"), "sync")
-        self.assertEqual(span.get_tag("_inferred_span.tag_source"), "self")
-        self.assertEqual(span.get_metric("_dd._inferred_span"), 1.0)
-        self.assertEqual(
-            span.get_tag("target_group_arn"),
-            "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/lambda-xyz/123abc",
+        assert span is not None
+        assert span.name == "aws.alb"
+        assert span.span_type == "http"
+        assert span.service == self.ALB_HOST
+        assert span.resource == "GET /lambda"
+        assert span.get_tag("operation_name") == "aws.alb"
+        assert span.get_tag("span.kind") == "server"
+        assert span.get_tag("http.method") == "GET"
+        assert span.get_tag("http.url") == "http://%s/lambda" % self.ALB_HOST
+        assert span.get_tag("http.useragent") == self.ALB_USER_AGENT
+        assert span.get_tag("endpoint") == "/lambda"
+        assert span.get_tag("resource_names") == "GET /lambda"
+        assert span.get_tag("request_id") == "123"
+        assert span.get_tag("_inferred_span.synchronicity") == "sync"
+        assert span.get_tag("_inferred_span.tag_source") == "self"
+        assert span.get_metric("_dd._inferred_span") == 1.0
+        assert (
+            span.get_tag("target_group_arn")
+            == "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/lambda-xyz/123abc"
         )
 
     def test_create_inferred_span_omits_tags_when_headers_missing(self):
@@ -2151,22 +2093,19 @@ class TestAlbInferredSpan(unittest.TestCase):
 
         span = create_inferred_span(event, get_mock_context())
 
-        self.assertIsNotNone(span)
-        self.assertNotIn("http.url", span.get_tags())
-        self.assertNotIn("http.method", span.get_tags())
-        self.assertNotIn("http.useragent", span.get_tags())
+        assert span is not None
+        assert "http.url" not in span.get_tags()
+        assert "http.method" not in span.get_tags()
+        assert "http.useragent" not in span.get_tags()
 
     def test_multivalue_headers_subtype_emits_inferred_span(self):
         event = self._load_event(self.ALB_MULTIVALUE)
         span = create_inferred_span(event, get_mock_context())
-        self.assertIsNotNone(span)
-        self.assertEqual(span.name, "aws.alb")
-        self.assertEqual(span.get_tag("http.method"), "GET")
-        self.assertEqual(
-            span.get_tag("http.url"),
-            "http://%s/lambda" % self.ALB_HOST,
-        )
-        self.assertEqual(span.get_tag("http.useragent"), self.ALB_USER_AGENT)
+        assert span is not None
+        assert span.name == "aws.alb"
+        assert span.get_tag("http.method") == "GET"
+        assert span.get_tag("http.url") == "http://%s/lambda" % self.ALB_HOST
+        assert span.get_tag("http.useragent") == self.ALB_USER_AGENT
 
     @with_trace_propagation_style("datadog")
     def test_inbound_datadog_context_from_multivalue_headers(self):
@@ -2174,14 +2113,14 @@ class TestAlbInferredSpan(unittest.TestCase):
         ctx = get_mock_context()
 
         parent_ctx, source, _ = extract_dd_trace_context(event, ctx)
-        self.assertIsNotNone(parent_ctx)
-        self.assertEqual(parent_ctx.trace_id, 12345)
-        self.assertEqual(parent_ctx.span_id, 67890)
+        assert parent_ctx is not None
+        assert parent_ctx.trace_id == 12345
+        assert parent_ctx.span_id == 67890
 
         set_dd_trace_py_root(source, merge_xray_traces=False)
         span = create_inferred_span(event, ctx)
-        self.assertEqual(span.trace_id, parent_ctx.trace_id)
-        self.assertEqual(span.parent_id, parent_ctx.span_id)
+        assert span.trace_id == parent_ctx.trace_id
+        assert span.parent_id == parent_ctx.span_id
 
     @with_trace_propagation_style("datadog")
     def test_inbound_datadog_context_parents_inferred_span(self):
@@ -2192,8 +2131,8 @@ class TestAlbInferredSpan(unittest.TestCase):
         set_dd_trace_py_root(source, merge_xray_traces=False)
         span = create_inferred_span(event, ctx)
 
-        self.assertEqual(span.trace_id, parent_ctx.trace_id)
-        self.assertEqual(span.parent_id, parent_ctx.span_id)
+        assert span.trace_id == parent_ctx.trace_id
+        assert span.parent_id == parent_ctx.span_id
 
     def test_inbound_w3c_context_extracted_from_alb_event(self):
         event = self._load_event(self.ALB_SAMPLE)
@@ -2207,10 +2146,10 @@ class TestAlbInferredSpan(unittest.TestCase):
 
         ctx, source, _ = extract_dd_trace_context(event, get_mock_context())
 
-        self.assertIsNotNone(ctx)
-        self.assertEqual(source, TraceContextSource.EVENT)
-        self.assertEqual(ctx.trace_id, 0xABCD)
-        self.assertEqual(ctx.span_id, 0x4D)
+        assert ctx is not None
+        assert source == TraceContextSource.EVENT
+        assert ctx.trace_id == 0xABCD
+        assert ctx.span_id == 0x4D
 
     def test_http_url_uses_https_when_forwarded_proto_is_https(self):
         event = self._load_event(self.ALB_SAMPLE)
@@ -2218,21 +2157,15 @@ class TestAlbInferredSpan(unittest.TestCase):
 
         span = create_inferred_span(event, get_mock_context())
 
-        self.assertEqual(
-            span.get_tag("http.url"),
-            "https://%s/lambda" % self.ALB_HOST,
-        )
+        assert span.get_tag("http.url") == "https://%s/lambda" % self.ALB_HOST
 
     def test_http_url_excludes_query_string(self):
         event = self._load_event(self.ALB_SAMPLE)
 
         span = create_inferred_span(event, get_mock_context())
 
-        self.assertEqual(
-            span.get_tag("http.url"),
-            "http://%s/lambda" % self.ALB_HOST,
-        )
-        self.assertNotIn("query=", span.get_tag("http.url") or "")
+        assert span.get_tag("http.url") == "http://%s/lambda" % self.ALB_HOST
+        assert "query=" not in (span.get_tag("http.url") or "")
 
 
 class _Span(object):
@@ -2913,13 +2846,13 @@ class TestInferredSpans(unittest.TestCase):
             context="fake_context", status_code=status_code, span=mock_span
         )
         mock_submit_errors_metric.assert_called_once()
-        self.assertEqual(1, mock_span.error)
+        assert 1 == mock_span.error
 
 
 class TestStepFunctionsTraceContext(unittest.TestCase):
     def test_deterministic_m5_hash(self):
         result = _deterministic_sha256_hash("some_testing_random_string", LOWER_64_BITS)
-        self.assertEqual(7456137785171041414, result)
+        assert 7456137785171041414 == result
 
     def test_deterministic_m5_hash__result_the_same_as_backend_1(self):
         result = _deterministic_sha256_hash(
@@ -2927,7 +2860,7 @@ class TestStepFunctionsTraceContext(unittest.TestCase):
             "#lambda#1",
             HIGHER_64_BITS,
         )
-        self.assertEqual(3711631873188331089, result)
+        assert 3711631873188331089 == result
 
     def test_deterministic_m5_hash__result_the_same_as_backend_2(self):
         result = _deterministic_sha256_hash(
@@ -2935,7 +2868,7 @@ class TestStepFunctionsTraceContext(unittest.TestCase):
             "#lambda#2",
             HIGHER_64_BITS,
         )
-        self.assertEqual(5759173372325510050, result)
+        assert 5759173372325510050 == result
 
     def test_deterministic_m5_hash__always_leading_with_zero(self):
         for i in range(100):
@@ -2943,7 +2876,7 @@ class TestStepFunctionsTraceContext(unittest.TestCase):
             result_in_binary = bin(int(result))
             # Leading zeros will be omitted, so only test for full 64 bits present
             if len(result_in_binary) == 66:  # "0b" + 64 bits.
-                self.assertTrue(result_in_binary.startswith("0b0"))
+                assert result_in_binary.startswith("0b0")
 
 
 class TestExceptionOutsideHandler(unittest.TestCase):
@@ -3039,12 +2972,12 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[0] == "sqs"
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
     def test_sqs_context_propagated_binary_value(self):
         dd_data = {"dd-pathway-ctx-base64": "12345"}
@@ -3067,12 +3000,12 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[0] == "sqs"
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
     def test_sqs_no_datadog_message_attribute(self):
         event = {
@@ -3088,13 +3021,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         extract_context_from_sqs_or_sns_event_or_context(
             event, self.lambda_context, parse_event_source(event)
         )
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[0] == "sqs"
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     @patch("datadog_lambda.tracing.extract_context_from_lambda_context")
     def test_sqs_detail_body_still_uses_message_attributes(self, mock_extract_context):
@@ -3124,14 +3057,14 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         )
 
         mock_extract_context.assert_not_called()
-        self.assertEqual(context.trace_id, 12345)
-        self.assertEqual(context.span_id, 67890)
-        self.assertEqual(context.sampling_priority, 1)
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert context.trace_id == 12345
+        assert context.span_id == 67890
+        assert context.sampling_priority == 1
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
-        self.assertEqual(args[2]("dd-pathway-ctx-base64"), "attr-ctx")
+        assert args[0] == "sqs"
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[2]("dd-pathway-ctx-base64") == "attr-ctx"
 
     def test_sqs_empty_datadog_message_attribute(self):
         event = {
@@ -3152,13 +3085,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         extract_context_from_sqs_or_sns_event_or_context(
             event, self.lambda_context, parse_event_source(event)
         )
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[0] == "sqs"
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sqs_no_DSM_context_in_message_attribute(self):
         dd_data = {"NOT-DSM-KEY": "12345"}
@@ -3179,13 +3112,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[0] == "sqs"
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     @patch("datadog_lambda.tracing.logger")
     def test_sqs_invalid_datadog_message_attribute(self, mock_logger):
@@ -3245,15 +3178,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
                 # Exception triggers logger
                 mock_logger.debug.assert_any_call(*test_case["expected_log"])
 
-                self.assertEqual(self.mock_checkpoint.call_count, 1)
+                assert self.mock_checkpoint.call_count == 1
                 args, _ = self.mock_checkpoint.call_args
-                self.assertEqual(args[0], "sqs")
-                self.assertEqual(
-                    args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue"
-                )
+                assert args[0] == "sqs"
+                assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
                 carrier_get = args[2]
                 # None indicates no DSM context propagation
-                self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+                assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sqs_source_arn_not_found(self):
         event = {
@@ -3300,14 +3231,15 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 3)
+        assert self.mock_checkpoint.call_count == 3
         calls = self.mock_checkpoint.call_args_list
-        self.assertEqual([c.args[0] for c in calls], ["sqs"] * 3)
-        self.assertEqual([c.args[1] for c in calls], [queue_arn] * 3)
-        self.assertEqual(
-            [c.args[2]("dd-pathway-ctx-base64") for c in calls],
-            ["third", "second", None],
-        )
+        assert [c.args[0] for c in calls] == ["sqs"] * 3
+        assert [c.args[1] for c in calls] == [queue_arn] * 3
+        assert [c.args[2]("dd-pathway-ctx-base64") for c in calls] == [
+            "third",
+            "second",
+            None,
+        ]
 
     def test_sqs_non_object_carrier_still_checkpoints_without_parent(self):
         queue_arn = "arn:aws:sqs:us-east-1:123456789012:test-queue"
@@ -3336,14 +3268,11 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 3)
-        self.assertEqual(
-            [
-                c.args[2]("dd-pathway-ctx-base64")
-                for c in self.mock_checkpoint.call_args_list
-            ],
-            [None, None, "first"],
-        )
+        assert self.mock_checkpoint.call_count == 3
+        assert [
+            c.args[2]("dd-pathway-ctx-base64")
+            for c in self.mock_checkpoint.call_args_list
+        ] == [None, None, "first"]
 
     def test_sqs_xray_header_record_still_checkpoints(self):
         event = {
@@ -3363,9 +3292,9 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[2]("dd-pathway-ctx-base64"), None)
+        assert args[2]("dd-pathway-ctx-base64") == None
 
     @staticmethod
     def _sns_to_sqs_record(queue_arn, dd_data, message_attributes=None):
@@ -3404,11 +3333,12 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         )
 
         calls = self.mock_checkpoint.call_args_list
-        self.assertEqual([c.args[1] for c in calls], [queue_arn] * 3)
-        self.assertEqual(
-            [c.args[2]("dd-pathway-ctx-base64") for c in calls],
-            ["third", None, "first"],
-        )
+        assert [c.args[1] for c in calls] == [queue_arn] * 3
+        assert [c.args[2]("dd-pathway-ctx-base64") for c in calls] == [
+            "third",
+            None,
+            "first",
+        ]
 
     def test_sns_to_sqs_record_prefers_sns_envelope_over_sqs_attributes(self):
         queue_arn = "arn:aws:sqs:us-east-1:123456789012:test-queue"
@@ -3428,9 +3358,9 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[2]("dd-pathway-ctx-base64"), "sns-ctx")
+        assert args[2]("dd-pathway-ctx-base64") == "sns-ctx"
 
     @patch("datadog_lambda.config.Config.data_streams_enabled", False)
     def test_sqs_data_streams_disabled(self):
@@ -3467,12 +3397,12 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sns")
-        self.assertEqual(args[1], "arn:aws:sns:us-east-1:123456789012:test-topic")
+        assert args[0] == "sns"
+        assert args[1] == "arn:aws:sns:us-east-1:123456789012:test-topic"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
     def test_sns_context_propagated_binary_value(self):
         dd_data = {"dd-pathway-ctx-base64": "12345"}
@@ -3498,12 +3428,12 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sns")
-        self.assertEqual(args[1], "arn:aws:sns:us-east-1:123456789012:test-topic")
+        assert args[0] == "sns"
+        assert args[1] == "arn:aws:sns:us-east-1:123456789012:test-topic"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
     def test_sns_no_datadog_message_attribute(self):
         event = {
@@ -3521,13 +3451,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         extract_context_from_sqs_or_sns_event_or_context(
             event, self.lambda_context, parse_event_source(event)
         )
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sns")
-        self.assertEqual(args[1], "arn:aws:sns:us-east-1:123456789012:test-topic")
+        assert args[0] == "sns"
+        assert args[1] == "arn:aws:sns:us-east-1:123456789012:test-topic"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sns_empty_datadog_message_attribute(self):
         event = {
@@ -3550,13 +3480,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         extract_context_from_sqs_or_sns_event_or_context(
             event, self.lambda_context, parse_event_source(event)
         )
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sns")
-        self.assertEqual(args[1], "arn:aws:sns:us-east-1:123456789012:test-topic")
+        assert args[0] == "sns"
+        assert args[1] == "arn:aws:sns:us-east-1:123456789012:test-topic"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sns_no_DSM_context_in_message_attribute(self):
         dd_data = {"NOT-DSM-KEY": "12345"}
@@ -3581,13 +3511,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sns")
-        self.assertEqual(args[1], "arn:aws:sns:us-east-1:123456789012:test-topic")
+        assert args[0] == "sns"
+        assert args[1] == "arn:aws:sns:us-east-1:123456789012:test-topic"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     @patch("datadog_lambda.tracing.logger")
     def test_sns_invalid_datadog_message_attribute(self, mock_logger):
@@ -3651,15 +3581,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
                 # Exception triggers logger
                 mock_logger.debug.assert_any_call(*test_case["expected_log"])
 
-                self.assertEqual(self.mock_checkpoint.call_count, 1)
+                assert self.mock_checkpoint.call_count == 1
                 args, _ = self.mock_checkpoint.call_args
-                self.assertEqual(args[0], "sns")
-                self.assertEqual(
-                    args[1], "arn:aws:sns:us-east-1:123456789012:test-topic"
-                )
+                assert args[0] == "sns"
+                assert args[1] == "arn:aws:sns:us-east-1:123456789012:test-topic"
                 carrier_get = args[2]
                 # None indicates no DSM context propagation
-                self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+                assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sns_source_arn_not_found(self):
         event = {
@@ -3720,13 +3648,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
+        assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
     def test_sns_to_sqs_context_propagated_binary_value(self):
         dd_data = {"dd-pathway-ctx-base64": "12345"}
@@ -3755,13 +3683,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         extract_context_from_sqs_or_sns_event_or_context(
             event, self.lambda_context, parse_event_source(event)
         )
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
+        assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
     def test_sns_to_sqs_no_datadog_message_attribute(self):
         sns_notification = {
@@ -3784,14 +3712,14 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         extract_context_from_sqs_or_sns_event_or_context(
             event, self.lambda_context, parse_event_source(event)
         )
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
+        assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sns_to_sqs_empty_datadog_message_attribute(self):
         sns_notification = {
@@ -3819,14 +3747,14 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         extract_context_from_sqs_or_sns_event_or_context(
             event, self.lambda_context, parse_event_source(event)
         )
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
+        assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sns_to_sqs_no_DSM_context_in_message_attribute(self):
         dd_data = {"NOT-DSM-KEY": "12345"}
@@ -3856,14 +3784,14 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
+        assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        self.assertEqual(args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue")
+        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     @patch("datadog_lambda.tracing.logger")
     def test_sns_to_sqs_invalid_datadog_message_attribute(self, mock_logger):
@@ -3922,16 +3850,14 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
                 # Exception triggers logger
                 mock_logger.debug.assert_any_call(*test_case["expected_log"])
 
-                self.assertEqual(self.mock_checkpoint.call_count, 1)
+                assert self.mock_checkpoint.call_count == 1
                 args, _ = self.mock_checkpoint.call_args
-                self.assertEqual(args[0], "sqs")
+                assert args[0] == "sqs"
                 # Should use SQS ARN, not SNS ARN
-                self.assertEqual(
-                    args[1], "arn:aws:sqs:us-east-1:123456789012:test-queue"
-                )
+                assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
                 carrier_get = args[2]
                 # None indicates no DSM context propagation
-                self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+                assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_sns_to_sqs_source_arn_not_found(self):
         sns_notification = {
@@ -3986,14 +3912,12 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         extract_context_from_kinesis_event(event, self.lambda_context)
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "kinesis")
-        self.assertEqual(
-            args[1], "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
-        )
+        assert args[0] == "kinesis"
+        assert args[1] == "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
     def test_kinesis_no_datadog_message_attribute(self):
         kinesis_data = {"message": "test"}  # No _datadog key
@@ -4011,15 +3935,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         extract_context_from_kinesis_event(event, self.lambda_context)
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "kinesis")
-        self.assertEqual(
-            args[1], "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
-        )
+        assert args[0] == "kinesis"
+        assert args[1] == "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_kinesis_empty_message_attribute(self):
         kinesis_data = {"_datadog": None, "message": "test"}  # _datadog is None
@@ -4036,15 +3958,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         }
 
         extract_context_from_kinesis_event(event, self.lambda_context)
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "kinesis")
-        self.assertEqual(
-            args[1], "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
-        )
+        assert args[0] == "kinesis"
+        assert args[1] == "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_kinesis_no_DSM_context_in_message_attribute(self):
         dd_data = {"NOT-DSM-KEY": "12345"}
@@ -4063,15 +3983,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         extract_context_from_kinesis_event(event, self.lambda_context)
 
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "kinesis")
-        self.assertEqual(
-            args[1], "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
-        )
+        assert args[0] == "kinesis"
+        assert args[1] == "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     @patch("datadog_lambda.tracing.logger")
     def test_kinesis_invalid_datadog_message_attribute(self, mock_logger):
@@ -4090,15 +4008,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             "The trace extractor returned with error %s",
             ANY,
         )
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "kinesis")
-        self.assertEqual(
-            args[1], "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
-        )
+        assert args[0] == "kinesis"
+        assert args[1] == "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
         carrier_get = args[2]
         # None indicates no DSM context propagation
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), None)
+        assert carrier_get("dd-pathway-ctx-base64") == None
 
     def test_kinesis_source_arn_not_found(self):
         kinesis_data = {"message": "test"}
@@ -4150,14 +4066,15 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         extract_context_from_kinesis_event(event, self.lambda_context)
 
-        self.assertEqual(self.mock_checkpoint.call_count, 3)
+        assert self.mock_checkpoint.call_count == 3
         calls = self.mock_checkpoint.call_args_list
-        self.assertEqual([c.args[0] for c in calls], ["kinesis"] * 3)
-        self.assertEqual([c.args[1] for c in calls], [stream_arn] * 3)
-        self.assertEqual(
-            [c.args[2]("dd-pathway-ctx-base64") for c in calls],
-            ["third", "second", None],
-        )
+        assert [c.args[0] for c in calls] == ["kinesis"] * 3
+        assert [c.args[1] for c in calls] == [stream_arn] * 3
+        assert [c.args[2]("dd-pathway-ctx-base64") for c in calls] == [
+            "third",
+            "second",
+            None,
+        ]
 
     def test_kinesis_utf8_data_propagates_context(self):
         stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
@@ -4177,11 +4094,11 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         context = extract_context_from_kinesis_event(event, self.lambda_context)
 
-        self.assertEqual(context.trace_id, 123)
-        self.assertEqual(context.span_id, 456)
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert context.trace_id == 123
+        assert context.span_id == 456
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[2]("dd-pathway-ctx-base64"), "12345")
+        assert args[2]("dd-pathway-ctx-base64") == "12345"
 
     def test_kinesis_trace_context_comes_from_first_record(self):
         stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
@@ -4210,8 +4127,8 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         context = extract_context_from_kinesis_event(event, self.lambda_context)
 
-        self.assertEqual(context.trace_id, 111)
-        self.assertEqual(context.span_id, 222)
+        assert context.trace_id == 111
+        assert context.span_id == 222
 
     @patch("datadog_lambda.config.Config.data_streams_enabled", False)
     def test_kinesis_data_streams_disabled_decodes_only_first_record(self):
@@ -4237,8 +4154,8 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         ) as extract:
             context = extract_context_from_kinesis_event(event, self.lambda_context)
 
-        self.assertEqual(extract.call_count, 1)
-        self.assertEqual(context.trace_id, 111)
+        assert extract.call_count == 1
+        assert context.trace_id == 111
         self.mock_checkpoint.assert_not_called()
 
     def test_kinesis_malformed_records_checkpoint_without_parent(self):
@@ -4264,11 +4181,14 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         extract_context_from_kinesis_event(event, self.lambda_context)
 
         calls = self.mock_checkpoint.call_args_list
-        self.assertEqual([c.args[1] for c in calls], [stream_arn] * 5)
-        self.assertEqual(
-            [c.args[2]("dd-pathway-ctx-base64") for c in calls],
-            ["last", None, None, None, "first"],
-        )
+        assert [c.args[1] for c in calls] == [stream_arn] * 5
+        assert [c.args[2]("dd-pathway-ctx-base64") for c in calls] == [
+            "last",
+            None,
+            None,
+            None,
+            "first",
+        ]
 
     def test_kinesis_non_dict_record_does_not_raise(self):
         stream_arn = "arn:aws:kinesis:us-east-1:123456789012:stream/test-stream"
@@ -4289,8 +4209,8 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
 
         context = extract_context_from_kinesis_event(event, self.lambda_context)
 
-        self.assertEqual(context.trace_id, 111)
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert context.trace_id == 111
+        assert self.mock_checkpoint.call_count == 1
 
     # EVENTBRIDGE -> SQS TESTS
 
@@ -4327,12 +4247,12 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
         )
 
         # EventBridge -> SQS is consumed from the queue, so it uses SQS tags.
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
-        self.assertEqual(args[1], queue_arn)
+        assert args[0] == "sqs"
+        assert args[1] == queue_arn
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
     def test_eventbridge_sqs_checkpoints_all_records(self):
         arn1 = "arn:aws:sqs:us-east-1:123456789012:eb-queue"
@@ -4348,13 +4268,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 2)
+        assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
-        self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "ctx-1")
-        self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))
-        self.assertEqual(second_args[2]("dd-pathway-ctx-base64"), "ctx-2")
+        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert first_args[2]("dd-pathway-ctx-base64") == "ctx-1"
+        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert second_args[2]("dd-pathway-ctx-base64") == "ctx-2"
 
     def test_eventbridge_sqs_mixed_batch_uses_per_record_carriers(self):
         arn1 = "arn:aws:sqs:us-east-1:123456789012:eb-queue"
@@ -4386,13 +4306,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 2)
+        assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
-        self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "eb-ctx")
-        self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))
-        self.assertEqual(second_args[2]("dd-pathway-ctx-base64"), "sqs-ctx")
+        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert first_args[2]("dd-pathway-ctx-base64") == "eb-ctx"
+        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert second_args[2]("dd-pathway-ctx-base64") == "sqs-ctx"
 
     def test_eventbridge_sqs_direct_first_record_still_checkpoints_eventbridge(self):
         # First record is a direct SQS send, a later record is an EventBridge
@@ -4427,13 +4347,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 2)
+        assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
-        self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "sqs-ctx")
-        self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))
-        self.assertEqual(second_args[2]("dd-pathway-ctx-base64"), "eb-ctx")
+        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert first_args[2]("dd-pathway-ctx-base64") == "sqs-ctx"
+        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert second_args[2]("dd-pathway-ctx-base64") == "eb-ctx"
 
     def test_eventbridge_sqs_mixed_batch_with_sns_record_keeps_sns_context(self):
         # EventBridge and SNS can both be routed to the same SQS queue and then
@@ -4476,15 +4396,15 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 2)
+        assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
-        self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "eb-ctx")
+        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert first_args[2]("dd-pathway-ctx-base64") == "eb-ctx"
         # The SNS record is consumed from the SQS queue, so it keeps SQS
         # conventions, but its carrier must come from the SNS envelope.
-        self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))
-        self.assertEqual(second_args[2]("dd-pathway-ctx-base64"), "sns-ctx")
+        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert second_args[2]("dd-pathway-ctx-base64") == "sns-ctx"
 
     def test_eventbridge_sqs_non_json_body_falls_back_to_sqs_attributes(self):
         # A later direct SQS record can legitimately carry a non-JSON body
@@ -4519,13 +4439,13 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(self.mock_checkpoint.call_count, 2)
+        assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        self.assertEqual((first_args[0], first_args[1]), ("sqs", arn1))
-        self.assertEqual(first_args[2]("dd-pathway-ctx-base64"), "eb-ctx")
-        self.assertEqual((second_args[0], second_args[1]), ("sqs", arn2))
-        self.assertEqual(second_args[2]("dd-pathway-ctx-base64"), "sqs-ctx")
+        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert first_args[2]("dd-pathway-ctx-base64") == "eb-ctx"
+        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert second_args[2]("dd-pathway-ctx-base64") == "sqs-ctx"
 
     @patch(
         "datadog_lambda.tracing.extract_context_from_lambda_context",
@@ -4547,14 +4467,14 @@ class TestExtractDDContextWithDSMLogic(unittest.TestCase):
             event, self.lambda_context, parse_event_source(event)
         )
 
-        self.assertEqual(context.trace_id, 111)
-        self.assertEqual(context.span_id, 222)
+        assert context.trace_id == 111
+        assert context.span_id == 222
         mock_extract_context.assert_called_once_with(self.lambda_context)
-        self.assertEqual(self.mock_checkpoint.call_count, 1)
+        assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "sqs")
-        self.assertEqual(args[1], queue_arn)
-        self.assertEqual(args[2]("dd-pathway-ctx-base64"), "ctx-only")
+        assert args[0] == "sqs"
+        assert args[1] == queue_arn
+        assert args[2]("dd-pathway-ctx-base64") == "ctx-only"
 
     @patch("datadog_lambda.config.Config.data_streams_enabled", False)
     def test_eventbridge_sqs_data_streams_disabled(self):
@@ -4595,11 +4515,11 @@ class TestEventBridgeDSMLogic(unittest.TestCase):
 
         self.mock_checkpoint.assert_called_once()
         args, kwargs = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "eventbridge")
-        self.assertEqual(args[1], "MyDetailType")
+        assert args[0] == "eventbridge"
+        assert args[1] == "MyDetailType"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
-        self.assertEqual(kwargs, {"manual_checkpoint": False, "tags": None})
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
+        assert kwargs == {"manual_checkpoint": False, "tags": None}
 
     @patch("datadog_lambda.config.Config.dsm_exchange_name", "my-event-bus")
     def test_eventbridge_exchange_name_used_when_upstream_support_present(self):
@@ -4609,13 +4529,11 @@ class TestEventBridgeDSMLogic(unittest.TestCase):
 
         self.mock_checkpoint.assert_called_once()
         args, kwargs = self.mock_checkpoint.call_args
-        self.assertEqual(args[0], "eventbridge")
-        self.assertEqual(args[1], "MyDetailType")
+        assert args[0] == "eventbridge"
+        assert args[1] == "MyDetailType"
         carrier_get = args[2]
-        self.assertEqual(carrier_get("dd-pathway-ctx-base64"), "12345")
-        self.assertEqual(
-            kwargs, {"manual_checkpoint": False, "tags": ["exchange:my-event-bus"]}
-        )
+        assert carrier_get("dd-pathway-ctx-base64") == "12345"
+        assert kwargs == {"manual_checkpoint": False, "tags": ["exchange:my-event-bus"]}
 
     def test_eventbridge_no_detail_type_skips_checkpoint(self):
         event = self._eventbridge_event(detail_type=None)
@@ -4632,8 +4550,8 @@ class TestEventBridgeDSMLogic(unittest.TestCase):
         self.mock_checkpoint.assert_called_once()
         args, kwargs = self.mock_checkpoint.call_args
         carrier_get = args[2]
-        self.assertIsNone(carrier_get("dd-pathway-ctx-base64"))
-        self.assertEqual(kwargs, {"manual_checkpoint": False, "tags": None})
+        assert carrier_get("dd-pathway-ctx-base64") is None
+        assert kwargs == {"manual_checkpoint": False, "tags": None}
 
     def test_eventbridge_missing_detail_still_checkpoints(self):
         event = {"detail-type": "MyDetailType"}
@@ -4643,8 +4561,8 @@ class TestEventBridgeDSMLogic(unittest.TestCase):
         self.mock_checkpoint.assert_called_once()
         args, kwargs = self.mock_checkpoint.call_args
         carrier_get = args[2]
-        self.assertIsNone(carrier_get("dd-pathway-ctx-base64"))
-        self.assertEqual(kwargs, {"manual_checkpoint": False, "tags": None})
+        assert carrier_get("dd-pathway-ctx-base64") is None
+        assert kwargs == {"manual_checkpoint": False, "tags": None}
 
     @patch("datadog_lambda.config.Config.data_streams_enabled", False)
     def test_eventbridge_data_streams_disabled(self):
@@ -4717,10 +4635,9 @@ class TestDSMRealDdtraceApi(unittest.TestCase):
         self.addCleanup(config_patcher.stop)
 
     def _edge_tags(self, mock_processor):
-        self.assertTrue(
-            mock_processor.set_checkpoint.called,
-            "expected real set_consume_checkpoint to reach processor.set_checkpoint",
-        )
+        assert (
+            mock_processor.set_checkpoint.called
+        ), "expected real set_consume_checkpoint to reach processor.set_checkpoint"
         return mock_processor.set_checkpoint.call_args.args[0]
 
     def test_real_api_sqs_checkpoint(self):
@@ -4732,11 +4649,11 @@ class TestDSMRealDdtraceApi(unittest.TestCase):
             _dsm_set_checkpoint(context_json, "sqs", arn)
 
         edge_tags = self._edge_tags(mock_processor)
-        self.assertIn("type:sqs", edge_tags)
-        self.assertIn("topic:" + arn, edge_tags)
-        self.assertIn("direction:in", edge_tags)
+        assert "type:sqs" in edge_tags
+        assert "topic:" + arn in edge_tags
+        assert "direction:in" in edge_tags
         # manual_checkpoint=False must not emit the manual_checkpoint tag.
-        self.assertNotIn("manual_checkpoint:true", edge_tags)
+        assert "manual_checkpoint:true" not in edge_tags
 
     def test_real_api_eventbridge_checkpoint(self):
         mock_processor = Mock()
@@ -4746,10 +4663,10 @@ class TestDSMRealDdtraceApi(unittest.TestCase):
             _dsm_set_eventbridge_checkpoint(context_json, "MyDetailType")
 
         edge_tags = self._edge_tags(mock_processor)
-        self.assertIn("type:eventbridge", edge_tags)
-        self.assertIn("topic:MyDetailType", edge_tags)
-        self.assertIn("direction:in", edge_tags)
-        self.assertNotIn("manual_checkpoint:true", edge_tags)
+        assert "type:eventbridge" in edge_tags
+        assert "topic:MyDetailType" in edge_tags
+        assert "direction:in" in edge_tags
+        assert "manual_checkpoint:true" not in edge_tags
 
     @unittest.skipUnless(
         _real_set_consume_checkpoint_supports_tags(),
@@ -4766,9 +4683,9 @@ class TestDSMRealDdtraceApi(unittest.TestCase):
             _dsm_set_eventbridge_checkpoint(context_json, "MyDetailType")
 
         edge_tags = self._edge_tags(mock_processor)
-        self.assertIn("type:eventbridge", edge_tags)
-        self.assertIn("topic:MyDetailType", edge_tags)
-        self.assertIn("exchange:my-event-bus", edge_tags)
+        assert "type:eventbridge" in edge_tags
+        assert "topic:MyDetailType" in edge_tags
+        assert "exchange:my-event-bus" in edge_tags
 
     @unittest.skipUnless(
         _real_set_consume_checkpoint_supports_tags(),
@@ -4784,4 +4701,4 @@ class TestDSMRealDdtraceApi(unittest.TestCase):
             _dsm_set_eventbridge_checkpoint(context_json, "MyDetailType")
 
         edge_tags = self._edge_tags(mock_processor)
-        self.assertFalse(any(t.startswith("exchange:") for t in edge_tags))
+        assert not any(t.startswith("exchange:") for t in edge_tags)

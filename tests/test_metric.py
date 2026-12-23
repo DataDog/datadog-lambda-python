@@ -53,23 +53,23 @@ class TestLambdaMetric(unittest.TestCase):
     @patch("datadog_lambda.metric.should_use_extension", True)
     def test_select_metrics_handler_extension_despite_flush_to_logs(self):
         self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
-        self.assertEqual(MetricsHandler.EXTENSION, _select_metrics_handler())
+        assert MetricsHandler.EXTENSION == _select_metrics_handler()
 
     @patch("datadog_lambda.metric.should_use_extension", False)
     def test_select_metrics_handler_forwarder_when_flush_to_logs(self):
         self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
-        self.assertEqual(MetricsHandler.FORWARDER, _select_metrics_handler())
+        assert MetricsHandler.FORWARDER == _select_metrics_handler()
 
     @patch("datadog_lambda.metric.should_use_extension", False)
     def test_select_metrics_handler_dd_api_fallback(self):
         self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "False")
-        self.assertEqual(MetricsHandler.DATADOG_API, _select_metrics_handler())
+        assert MetricsHandler.DATADOG_API == _select_metrics_handler()
 
     @patch("datadog_lambda.config.Config.fips_mode_enabled", True)
     @patch("datadog_lambda.metric.should_use_extension", False)
     def test_select_metrics_handler_has_no_fallback_in_fips_mode(self):
         self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "False")
-        self.assertEqual(MetricsHandler.NO_METRICS, _select_metrics_handler())
+        assert MetricsHandler.NO_METRICS == _select_metrics_handler()
 
     @patch("datadog_lambda.metric.metrics_handler", MetricsHandler.EXTENSION)
     def test_lambda_metric_goes_to_extension_with_extension_handler(self):
@@ -206,7 +206,7 @@ class TestFlushThreadStats(unittest.TestCase):
             "RemoteDisconnected('Remote end closed connection without response')",
         )
         lambda_stats.flush()
-        self.assertEqual(self.mock_threadstats_flush_distributions.call_count, 2)
+        assert self.mock_threadstats_flush_distributions.call_count == 2
 
     def test_flush_stats_with_tags(self):
         lambda_stats = ThreadStatsWriter(True)
@@ -222,9 +222,7 @@ class TestFlushThreadStats(unittest.TestCase):
             lambda_stats.flush(tags)
             mock_flush_distributions.assert_called_once()
             # Verify that after flush, constant_tags is reset to original
-            self.assertEqual(
-                lambda_stats.thread_stats.constant_tags, original_constant_tags
-            )
+            assert lambda_stats.thread_stats.constant_tags == original_constant_tags
 
     def test_flush_temp_constant_tags(self):
         lambda_stats = ThreadStatsWriter(flush_in_thread=True)
@@ -245,14 +243,12 @@ class TestFlushThreadStats(unittest.TestCase):
             expected_tags = original_constant_tags + flush_tags + ["metric:tag"]
 
             # Verify the tags on the metric
-            self.assertEqual(len(flushed_dists), 1)
+            assert len(flushed_dists) == 1
             metric = flushed_dists[0]
-            self.assertEqual(sorted(metric["tags"]), sorted(expected_tags))
+            assert sorted(metric["tags"]) == sorted(expected_tags)
 
             # Verify that constant_tags is reset after flush
-            self.assertEqual(
-                lambda_stats.thread_stats.constant_tags, original_constant_tags
-            )
+            assert lambda_stats.thread_stats.constant_tags == original_constant_tags
 
         # Repeat to ensure tags do not accumulate over multiple flushes
         new_flush_tags = ["flush:tag3"]
@@ -267,12 +263,10 @@ class TestFlushThreadStats(unittest.TestCase):
             # Expected tags for the new metric
             expected_tags = original_constant_tags + new_flush_tags + ["metric2:tag"]
 
-            self.assertEqual(len(flushed_dists), 1)
+            assert len(flushed_dists) == 1
             metric = flushed_dists[0]
-            self.assertEqual(sorted(metric["tags"]), sorted(expected_tags))
-            self.assertEqual(
-                lambda_stats.thread_stats.constant_tags, original_constant_tags
-            )
+            assert sorted(metric["tags"]) == sorted(expected_tags)
+            assert lambda_stats.thread_stats.constant_tags == original_constant_tags
 
 
 MOCK_FUNCTION_NAME = "myFunction"
@@ -311,7 +305,7 @@ class TestDecryptKMSApiKey(unittest.TestCase):
         decrypted_key = decrypt_kms_api_key(
             mock_kms_client, MOCK_ENCRYPTED_API_KEY_BASE64
         )
-        self.assertEqual(decrypted_key, EXPECTED_DECRYPTED_API_KEY)
+        assert decrypted_key == EXPECTED_DECRYPTED_API_KEY
 
     def test_key_encrypted_without_encryption_context(self):
         class MockKMSClient:
@@ -327,7 +321,7 @@ class TestDecryptKMSApiKey(unittest.TestCase):
         decrypted_key = decrypt_kms_api_key(
             mock_kms_client, MOCK_ENCRYPTED_API_KEY_BASE64
         )
-        self.assertEqual(decrypted_key, EXPECTED_DECRYPTED_API_KEY)
+        assert decrypted_key == EXPECTED_DECRYPTED_API_KEY
 
 
 class TestBatchItemFailuresMetric(unittest.TestCase):
