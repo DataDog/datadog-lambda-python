@@ -14,10 +14,12 @@ STARTUP_TIMEOUT_S = 5
 def handler(event, context):
     # The extension registers before the first invocation, but may not be
     # listening on 8126 yet.
+    # Never send the loopback request through a proxy the builder sets.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + STARTUP_TIMEOUT_S
     while True:
         try:
-            with urllib.request.urlopen(INFO_URL, timeout=2) as response:
+            with opener.open(INFO_URL, timeout=2) as response:
                 return json.load(response)
         except OSError:
             if time.monotonic() > deadline:

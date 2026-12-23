@@ -97,6 +97,7 @@ fi
 echo "Fetching /info from the Datadog Extension"
 if ! docker buildx build "$scripts_dir" \
     -f "$scripts_dir/extension_info.Dockerfile" \
+    ${LAMBDA_PYTHON_IMAGE:+--build-arg "LAMBDA_PYTHON_IMAGE=$LAMBDA_PYTHON_IMAGE"} \
     --pull --no-cache --progress=plain \
     -o "$integration_tests_dir/fake_agent"; then
     echo "FAILURE: Could not get /info from the Datadog Extension; no tests were run."

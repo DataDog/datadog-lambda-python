@@ -59,12 +59,10 @@ def _load_info(path=INFO_PATH):
 
 
 def _is_supported_path(path, info):
-    if path.rstrip("/") == "/info":
-        return True
-    for endpoint in info.get("endpoints", ()):
-        if path == endpoint or (endpoint.endswith("/") and path.startswith(endpoint)):
-            return True
-    return False
+    # Exact matches only, as in the extension: it lists /evp_proxy/v2/ so the
+    # library discovers the EVP proxy, but serves only the specific EVP paths
+    # it lists and returns 404 for any other path under it.
+    return path.rstrip("/") == "/info" or path in info.get("endpoints", ())
 
 
 class Recorder(object):

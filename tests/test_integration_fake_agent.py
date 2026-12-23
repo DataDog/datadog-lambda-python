@@ -172,6 +172,15 @@ def test_unsupported_endpoint_returns_404(agent):
     assert not record.is_accepted_request
 
 
+def test_evp_proxy_serves_only_listed_paths(start_agent):
+    # As in the extension, /evp_proxy/v2/ is for discovery, not a prefix.
+    llmobs = "/evp_proxy/v2/api/v2/llmobs"
+    port, _ = start_agent({"endpoints": ["/evp_proxy/v2/", llmobs]})
+    assert _request(port, "POST", llmobs, body=b"{}")[0] == 200
+    unlisted = "/evp_proxy/v2/api/intake/llm-obs/v2/eval-metric"
+    assert _request(port, "POST", unlisted, body=b"{}")[0] == 404
+
+
 def test_rejected_trace_request_is_not_read_back(start_agent):
     # If the extension drops an endpoint, its payloads must not satisfy the tests.
     port, out = start_agent({"endpoints": ["/v0.4/traces"]})
