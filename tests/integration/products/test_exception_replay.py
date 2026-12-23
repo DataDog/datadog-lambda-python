@@ -34,7 +34,7 @@ USER_FRAMES = ("compute_ratio", "handle")
 DEBUG_INFO_TAG = "error.debug_info_captured"
 
 
-def _lambda_span(run, label):
+def _lambda_trace(run, label):
     request_id = run.invocations[label].request_id
     for trace in agent_log.all_traces(run.records):
         for span in trace:
@@ -42,8 +42,19 @@ def _lambda_span(run, label):
                 span["name"] == "aws.lambda"
                 and span["meta"].get("request_id") == request_id
             ):
-                return span
+                return trace, span
     raise AssertionError("no aws.lambda span for %s (%s)" % (label, request_id))
+
+
+def _lambda_span(run, label):
+    return _lambda_trace(run, label)[1]
+
+
+def _full_trace_id(trace):
+    # Trace payloads hold the low 64 bits of the trace ID; the library tags the
+    # chunk's first span with the high 64 bits, when not zero.
+    [high] = {s["meta"].get("_dd.p.tid") for s in trace} - {None} or {"0"}
+    return (int(high, 16) << 64) | trace[0]["trace_id"]
 
 
 def _snapshot(run, function):
@@ -117,12 +128,11 @@ def test_handler_frame_captured(run):
 @pytest.mark.parametrize("function", USER_FRAMES)
 def test_snapshot_linked_to_invocation_span(run, function):
     event = _snapshot(run, function)
-    span = _lambda_span(run, "raises")
+    trace, span = _lambda_trace(run, "raises")
     assert event["service"] == SERVICE
     assert event["ddsource"] == "dd_debugger"
     assert event["dd"]["span_id"] == str(span["span_id"])
-    # The snapshot has the 128-bit trace ID; the trace payload the low 64 bits.
-    assert int(event["dd"]["trace_id"], 16) & (2**64 - 1) == span["trace_id"]
+    assert int(event["dd"]["trace_id"], 16) == _full_trace_id(trace)
 
 
 def test_span_tagged_with_snapshots(run):
@@ -148,10 +158,14 @@ def test_successful_invocation_not_captured(run):
 
 
 def test_no_unexpected_errors_logged(run):
-    # The Lambda runtime logs the failing invocation's error.
+    # Only the Lambda runtime's entry for the failing invocation's error, which
+    # starts with its type and message. Anything else that mentions the failure,
+    # such as a traceback from the wrapper while the error propagates, counts.
+    response = run.invocations["raises"].response
+    runtime_error = "[ERROR] %s: %s" % (response["errorType"], response["errorMessage"])
     errors = [
         line
         for line in run.log_lines
-        if "[ERROR]" in line and "division by zero" not in line
+        if "[ERROR]" in line and not line.startswith(runtime_error)
     ]
     assert not errors
