@@ -13,7 +13,13 @@ more:
 """
 
 import json
+import os
 import time
+
+# Send checkpoints every second instead of every 10, so that each test
+# invocation can outlast the interval. Set here, before ddtrace loads, because
+# Lambda rejects configured variables whose names start with an underscore.
+os.environ["_DD_TRACE_STATS_WRITER_INTERVAL"] = "1"
 
 # datadog_lambda must be imported before ddtrace: datadog_lambda.config sets
 # env vars that ddtrace reads when it loads, as in customers' functions.

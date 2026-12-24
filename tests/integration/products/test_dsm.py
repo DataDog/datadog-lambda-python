@@ -11,7 +11,7 @@ pathway, and one fails after its message was consumed.
 Unlike for LLM Observability and Exception Replay, the wrapper doesn't flush
 checkpoints at the end of an invocation: ddtrace's background thread sends them
 every 10 seconds, when the sandbox isn't frozen. The function shortens that
-interval (see serverless.yml), and every invocation runs for longer than it, so
+interval (see dsm.py), and every invocation runs for longer than it, so
 each sends its own checkpoints even if Lambda runs the next in a new sandbox.
 These tests don't check that the checkpoints of an invocation shorter than the
 interval arrive."""
@@ -39,7 +39,7 @@ EXCHANGE_TAG_VERSION = (4, 14)
 # message's pathway. Python 3.8 and 3.9 get ddtrace 3.x.
 SHARED_PROCESSOR_VERSION = (4, 3)
 # How long each invocation runs. Longer than the 1 second between ddtrace's
-# flushes, set in serverless.yml
+# flushes, set in dsm.py
 WAIT_S = 3
 
 # How long before the tests each upstream pathway started, and its message was
