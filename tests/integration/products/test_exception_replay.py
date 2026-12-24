@@ -2,8 +2,9 @@
 
 With DD_EXCEPTION_REPLAY_ENABLED, the library enables Exception Replay when the
 wrapper is created, and forces an upload of captured snapshots after each
-invocation. The function fails on its cold start with a KeyError, succeeds once,
-then fails with a ZeroDivisionError; both errors escape the handler. The tests
+invocation. The function fails on its sandbox's first invocation with a
+KeyError, succeeds once, then fails with a ZeroDivisionError; both errors escape
+the handler. The tests
 check the snapshots of each exception's frames, with their arguments and
 locals, and that each failing invocation's aws.lambda span links to them.
 
@@ -15,7 +16,7 @@ can send them.
 
 Exception Replay captures an exception at a given location once an hour per
 process, so a rerun that reaches a warm sandbox within the hour captures
-nothing; and its first invocation isn't a cold start. CI deploys a fresh
+nothing; and its first invocation isn't the sandbox's first. CI deploys a fresh
 function each run."""
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from conftest import run_function
 FUNCTION_KEY = "exception-replay"
 SERVICE = "integration-tests-python"
 EVENTS = {
-    # Must stay first, to fail on the cold start
+    # Must stay first, to fail on the sandbox's first invocation
     "cold-raises": {"label": "cold-raises", "setting": "missing"},
     "succeeds": {"label": "succeeds", "numerator": 6, "denominator": 3},
     # Must stay last (see the module docstring)
@@ -170,9 +171,26 @@ def run(settings):
     )
 
 
-def test_first_failure_on_cold_start(run):
-    assert _lambda_span(run, "cold-raises")["meta"].get("cold_start") == "true"
-    assert _lambda_span(run, "raises")["meta"].get("cold_start") == "false"
+def _new_sandbox(span):
+    """Whether the invocation was its sandbox's first: a cold start, or, when
+    Lambda initialized the sandbox more than 10 seconds before, which it can do
+    ahead of the first request, a proactive initialization."""
+    meta = span["meta"]
+    return (
+        meta.get("cold_start") == "true"
+        or meta.get("proactive_initialization") == "true"
+    )
+
+
+def test_first_failure_on_new_sandbox(run):
+    assert _new_sandbox(_lambda_span(run, "cold-raises"))
+
+
+def test_last_failure_on_warm_sandbox(run):
+    # Lambda reuses the sandbox for the next requests, but may not: then both
+    # failures ran on a first invocation, and the warm case isn't covered.
+    if _new_sandbox(_lambda_span(run, "raises")):
+        pytest.skip("Lambda ran the last invocation in a new sandbox")
 
 
 def test_snapshots_uploaded_to_debugger_endpoint(run):
