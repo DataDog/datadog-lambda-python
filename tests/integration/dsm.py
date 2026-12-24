@@ -1,0 +1,50 @@
+"""Handler for the dsm function, checked by the product tests
+(products/test_dsm.py) rather than by log snapshots.
+
+The library sets the consume checkpoints before the handler runs, from the
+trigger's event. The tests add these keys to an event to make the handler do
+more:
+- "produce_to": send an SQS message to this queue URL, and return the
+  "_datadog" attribute ddtrace injected into it. A botocore Stubber answers the
+  call, inside the instrumented call.
+- "fail": raise an error.
+- "wait_s": keep running this many seconds, for ddtrace's background thread to
+  send the checkpoints.
+"""
+
+import json
+import time
+
+# datadog_lambda must be imported before ddtrace: datadog_lambda.config sets
+# env vars that ddtrace reads when it loads, as in customers' functions.
+from datadog_lambda.wrapper import datadog_lambda_wrapper
+
+import boto3
+from botocore.stub import Stubber
+
+FAILURE_MESSAGE = "integration-dsm-failure"
+
+
+def send_message(queue_url):
+    client = boto3.client("sqs")
+    sent = {}
+    # Runs inside ddtrace's instrumentation, so it sees what ddtrace injected.
+    client.meta.events.register(
+        "provide-client-params.sqs.SendMessage",
+        lambda params, **kwargs: sent.update(params),
+    )
+    with Stubber(client) as stubber:
+        stubber.add_response("send_message", {"MessageId": "stubbed"})
+        client.send_message(QueueUrl=queue_url, MessageBody="integration")
+    return json.loads(sent["MessageAttributes"]["_datadog"]["StringValue"])
+
+
+@datadog_lambda_wrapper
+def handle(event, context):
+    injected = None
+    if "produce_to" in event:
+        injected = send_message(event["produce_to"])
+    if event.get("fail"):
+        raise ValueError(FAILURE_MESSAGE)
+    time.sleep(event.get("wait_s", 0))
+    return {"statusCode": 200, "injected": injected}
