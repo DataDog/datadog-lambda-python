@@ -145,11 +145,11 @@ functions:
     handler: dsm.handle
     runtime: ${env:SERVERLESS_RUNTIME}
     layers: ${self:custom.fakeAgentLayers}
-    # ddtrace sends checkpoints every 10 seconds, so the last test invocation
-    # runs for 13.
-    timeout: 30
     environment:
       DD_API_KEY: fake-agent-api-key
       DD_DATA_STREAMS_ENABLED: true
       DD_DSM_EXCHANGE_NAME: integration-bus
+      # Send checkpoints every second instead of every 10, so that each test
+      # invocation can outlast the interval.
+      _DD_TRACE_STATS_WRITER_INTERVAL: 1
       DD_ENV: integration-tests

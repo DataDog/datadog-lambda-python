@@ -7,9 +7,9 @@ more:
 - "produce_to": send an SQS message to this queue URL, and return the
   "_datadog" attribute ddtrace injected into it. A botocore Stubber answers the
   call, inside the instrumented call.
-- "fail": raise an error.
 - "wait_s": keep running this many seconds, for ddtrace's background thread to
   send the checkpoints.
+- "fail": raise an error, after waiting.
 """
 
 import json
@@ -44,7 +44,7 @@ def handle(event, context):
     injected = None
     if "produce_to" in event:
         injected = send_message(event["produce_to"])
+    time.sleep(event.get("wait_s", 0))
     if event.get("fail"):
         raise ValueError(FAILURE_MESSAGE)
-    time.sleep(event.get("wait_s", 0))
     return {"statusCode": 200, "injected": injected}

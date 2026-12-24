@@ -10,10 +10,11 @@ pathway, and one fails after its message was consumed.
 
 Unlike for LLM Observability and Exception Replay, the wrapper doesn't flush
 checkpoints at the end of an invocation: ddtrace's background thread sends them
-every 10 seconds, when the sandbox isn't frozen. So the last invocation runs
-for longer than that, and these tests don't check that an invocation's
-checkpoints arrive before Lambda freezes the sandbox. They rely on Lambda
-reusing the sandbox for every invocation, as it does for sequential requests."""
+every 10 seconds, when the sandbox isn't frozen. The function shortens that
+interval (see serverless.yml), and every invocation runs for longer than it, so
+each sends its own checkpoints even if Lambda runs the next in a new sandbox.
+These tests don't check that the checkpoints of an invocation shorter than the
+interval arrive."""
 
 from __future__ import annotations
 
@@ -37,8 +38,9 @@ EXCHANGE_TAG_VERSION = (4, 14)
 # use separate processors, so a produced message doesn't continue the consumed
 # message's pathway. Python 3.8 and 3.9 get ddtrace 3.x.
 SHARED_PROCESSOR_VERSION = (4, 3)
-# Longer than the 10 seconds between ddtrace's flushes
-WAIT_S = 13
+# How long each invocation runs. Longer than the 1 second between ddtrace's
+# flushes, set in serverless.yml
+WAIT_S = 3
 
 # How long before the tests each upstream pathway started, and its message was
 # produced. Long enough that neither the time the tests take nor clock skew
@@ -160,9 +162,9 @@ EVENTS = {
     "error": {"Records": [_sqs_record("failing", 10)], "fail": True},
     # A trigger Data Streams Monitoring doesn't support
     "dynamodb": load_event("dynamodb"),
-    # Must stay last: it gives ddtrace time to send every checkpoint.
-    "wait": {"wait_s": WAIT_S},
 }
+for _event in EVENTS.values():
+    _event["wait_s"] = WAIT_S
 
 # The consume checkpoints each event must lead to: (type, topic, parent hash)
 CONSUMED = {
@@ -265,8 +267,7 @@ def test_consume_latency(run, label):
 
 
 def test_no_other_consume_checkpoints(run):
-    # One per message, and none for the DynamoDB event or the event that isn't
-    # from a trigger
+    # One per message, and none for the DynamoDB event
     expected = [key for keys in CONSUMED.values() for key in keys]
     assert sorted(key for key, _ in _consumed(run.records)) == sorted(expected)
 
