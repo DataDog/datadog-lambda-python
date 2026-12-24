@@ -48,10 +48,11 @@ def local_server():
 
 class TestPatchHTTPClients:
     @pytest.fixture(autouse=True)
-    def server(self, local_server):
+    def server(self, local_server, monkeypatch):
         self.server = local_server
         self.host, self.port = local_server.server_address
         self.url = "http://{}:{}/".format(self.host, self.port)
+        monkeypatch.setenv("no_proxy", self.host)
 
     @pytest.fixture(autouse=True)
     def mock_get_dd_trace_context(self):
