@@ -779,11 +779,8 @@ class TestLambdaWrapperAppsecBlocking:
         with pytest.raises(HandlerError):
             lambda_handler(self.api_gateway_request, get_mock_context())
 
-    def test_no_blocking_appsec_disabled(self, monkeypatch):
-        monkeypatch.setenv("DD_APPSEC_ENABLED", "false")
-
-        importlib.reload(wrapper)
-
+    @patch("datadog_lambda.config.Config.appsec_enabled", False)
+    def test_no_blocking_appsec_disabled(self):
         self.mock_get_asm_blocking_response.return_value = self.fake_blocking_response
 
         expected_response = {
