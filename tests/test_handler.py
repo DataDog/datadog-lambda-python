@@ -16,22 +16,27 @@ class TestHandler:
             if mod.startswith("datadog_lambda.handler"):
                 del sys.modules[mod]
 
-    def test_dd_lambda_handler_env_var_none(self):
+    def test_dd_lambda_handler_env_var_none(self, monkeypatch):
+        monkeypatch.delenv("DD_LAMBDA_HANDLER", raising=False)
         with pytest.raises(Exception) as context:
-            import datadog_lambda.handler as handler
+            import datadog_lambda.handler
 
-            assert context.exception == handler.HandlerError(
-                "DD_LAMBDA_HANDLER is not defined. Can't use prebuilt datadog handler"
-            )
+        # HandlerError can't be imported to compare against: importing the
+        # module raises it, which is what this test checks.
+        assert type(context.value).__name__ == "HandlerError"
+        assert str(context.value) == (
+            "DD_LAMBDA_HANDLER is not defined. Can't use prebuilt datadog handler"
+        )
 
     @patch.dict(os.environ, {"DD_LAMBDA_HANDLER": "malformed"}, clear=True)
     def test_dd_lambda_handler_env_var_malformed(self):
         with pytest.raises(Exception) as context:
-            import datadog_lambda.handler as handler
+            import datadog_lambda.handler
 
-            assert context.exception == handler.HandlerError(
-                "Value malformed for DD_LAMBDA_HANDLER has invalid format."
-            )
+        assert type(context.value).__name__ == "HandlerError"
+        assert str(context.value) == (
+            "Value malformed for DD_LAMBDA_HANDLER has invalid format."
+        )
 
     @patch.dict(os.environ, {"DD_LAMBDA_HANDLER": "nonsense.nonsense"}, clear=True)
     @patch("datadog_lambda.tracing.emit_telemetry_on_exception_outside_of_handler")
