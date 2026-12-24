@@ -1,0 +1,337 @@
+"""Data Streams Monitoring with the Datadog Extension present (here the fake
+agent).
+
+With DD_DATA_STREAMS_ENABLED, the library sets a consume checkpoint for each
+message in the trigger's event, continuing the pathway from the context the
+message carries. The tests invoke the function with an event per supported
+trigger, and check the checkpoints the library sends through the extension. One
+invocation also produces a message, which must continue the consumed message's
+pathway, and one fails after its message was consumed.
+
+Unlike for LLM Observability and Exception Replay, the wrapper doesn't flush
+checkpoints at the end of an invocation: ddtrace's background thread sends them
+every 10 seconds, when the sandbox isn't frozen. The function shortens that
+interval (see dsm.py), and every invocation runs for longer than it, so
+each sends its own checkpoints even if Lambda runs the next in a new sandbox.
+These tests don't check that the checkpoints of an invocation shorter than the
+interval arrive."""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import time
+
+import pytest
+
+import dsm_events
+from conftest import load_event, run_function
+
+FUNCTION_KEY = "dsm"
+SERVICE = "integration-tests-python"
+ENV = "integration-tests"
+EXCHANGE_NAME = "integration-bus"  # DD_DSM_EXCHANGE_NAME
+# The first ddtrace version that can tag a consume checkpoint with the exchange
+EXCHANGE_TAG_VERSION = (4, 14)
+# Before this ddtrace version, consume checkpoints and the botocore integration
+# use separate processors, so a produced message doesn't continue the consumed
+# message's pathway. Python 3.8 and 3.9 get ddtrace 3.x.
+SHARED_PROCESSOR_VERSION = (4, 3)
+# How long each invocation runs. Longer than the 1 second between ddtrace's
+# flushes, set in dsm.py
+WAIT_S = 3
+
+# How long before the tests each upstream pathway started, and its message was
+# produced. Long enough that neither the time the tests take nor clock skew
+# matters within LATENCY_TOLERANCE.
+PATHWAY_AGE_S = 2 * 24 * 3600
+EDGE_AGE_S = 24 * 3600
+LATENCY_TOLERANCE = 0.05
+NOW_S = time.time()
+# More than an invocation takes from one checkpoint to the next
+SHORT_LATENCY_S = 5
+
+DETAIL_TYPE = "integration.detail"
+FAILURE_MESSAGE = "integration-dsm-failure"  # Raised by dsm.py
+PRODUCE_QUEUE = "produced-queue"
+PRODUCE_QUEUE_URL = "https://sqs.eu-west-1.amazonaws.com/123456789012/" + PRODUCE_QUEUE
+
+
+def _upstream(n):
+    """The hash of the checkpoint of message n's producer. The top bit is set,
+    as in half of real hashes."""
+    return 0xD500000000000000 + n
+
+
+def _arn(service, name):
+    return "arn:aws:%s:eu-west-1:123456789012:%s" % (service, name)
+
+
+def _carrier(n):
+    """The "_datadog" carrier message n's producer injected."""
+    return {
+        "x-datadog-trace-id": "666",
+        "x-datadog-parent-id": "777",
+        "x-datadog-sampling-priority": "1",
+        dsm_events.PATHWAY_KEY: dsm_events.encode_pathway(
+            _upstream(n),
+            start_ms=int((NOW_S - PATHWAY_AGE_S) * 1000),
+            edge_start_ms=int((NOW_S - EDGE_AGE_S) * 1000),
+        ),
+    }
+
+
+def _b64_json(value):
+    return base64.b64encode(json.dumps(value).encode()).decode()
+
+
+# Each builder makes a message with no Datadog context if n is None.
+
+
+def _sqs_record(queue, n=None, body="Test message."):
+    attributes = {}
+    if n is not None:
+        attributes["_datadog"] = {
+            "dataType": "String",
+            "stringValue": json.dumps(_carrier(n)),
+        }
+    return dict(
+        load_event("sqs")["Records"][0],
+        body=body,
+        messageAttributes=attributes,
+        eventSourceARN=_arn("sqs", queue),
+    )
+
+
+def _sns_message(topic, n):
+    # ddtrace injects the carrier into SNS messages as binary.
+    attribute = {"Type": "Binary", "Value": _b64_json(_carrier(n))}
+    return dict(
+        load_event("sns")["Records"][0]["Sns"],
+        TopicArn=_arn("sns", topic),
+        MessageAttributes={"_datadog": attribute},
+    )
+
+
+def _sns_event(topic, n):
+    [record] = load_event("sns")["Records"]
+    return {"Records": [dict(record, Sns=_sns_message(topic, n))]}
+
+
+def _kinesis_record(stream, n):
+    [record] = load_event("kinesis")["Records"]
+    data = _b64_json({"foo": "bar", "_datadog": _carrier(n)})
+    return dict(
+        record,
+        kinesis=dict(record["kinesis"], data=data),
+        eventSourceARN=_arn("kinesis", "stream/" + stream),
+    )
+
+
+def _eventbridge_event(detail_type, n):
+    return dict(
+        load_event("eventbridge-custom"),
+        **{"detail-type": detail_type, "detail": {"_datadog": _carrier(n)}},
+    )
+
+
+EVENTS = {
+    "sqs": {"Records": [_sqs_record("plain", 1)]},
+    "sqs-no-context": {"Records": [_sqs_record("no-context")]},
+    "sqs-batch": {
+        "Records": [_sqs_record("batch", 2), _sqs_record("batch", 3)],
+        "produce_to": PRODUCE_QUEUE_URL,
+    },
+    "sns": _sns_event("topic", 4),
+    "sns-sqs": {
+        "Records": [_sqs_record("from-sns", body=json.dumps(_sns_message("topic", 5)))]
+    },
+    "kinesis-batch": {
+        "Records": [_kinesis_record("stream", 6), _kinesis_record("stream", 7)]
+    },
+    "eventbridge": _eventbridge_event(DETAIL_TYPE, 8),
+    "eventbridge-sqs": {
+        "Records": [
+            _sqs_record(
+                "from-eventbridge",
+                body=json.dumps(_eventbridge_event("other.detail", 9)),
+            )
+        ]
+    },
+    "error": {"Records": [_sqs_record("failing", 10)], "fail": True},
+    # A trigger Data Streams Monitoring doesn't support
+    "dynamodb": load_event("dynamodb"),
+}
+for _event in EVENTS.values():
+    _event["wait_s"] = WAIT_S
+
+# The consume checkpoints each event must lead to: (type, topic, parent hash)
+CONSUMED = {
+    "sqs": [("sqs", _arn("sqs", "plain"), _upstream(1))],
+    # Starts a new pathway
+    "sqs-no-context": [("sqs", _arn("sqs", "no-context"), 0)],
+    "sqs-batch": [
+        ("sqs", _arn("sqs", "batch"), _upstream(2)),
+        ("sqs", _arn("sqs", "batch"), _upstream(3)),
+    ],
+    "sns": [("sns", _arn("sns", "topic"), _upstream(4))],
+    # Consumed from the queue, not from the topic or bus that feeds it
+    "sns-sqs": [("sqs", _arn("sqs", "from-sns"), _upstream(5))],
+    "kinesis-batch": [
+        ("kinesis", _arn("kinesis", "stream/stream"), _upstream(6)),
+        ("kinesis", _arn("kinesis", "stream/stream"), _upstream(7)),
+    ],
+    "eventbridge": [("eventbridge", DETAIL_TYPE, _upstream(8))],
+    "eventbridge-sqs": [("sqs", _arn("sqs", "from-eventbridge"), _upstream(9))],
+    # Consumed even though the handler raises
+    "error": [("sqs", _arn("sqs", "failing"), _upstream(10))],
+}
+
+
+def _tag(checkpoint, name):
+    """The value of the checkpoint's only tag with this name."""
+    [value] = [
+        value
+        for tag in checkpoint.tags
+        for key, _, value in [tag.partition(":")]
+        if key == name
+    ]
+    return value
+
+
+def _consumed(records):
+    """Every consume checkpoint, by (type, topic, parent hash)."""
+    return [
+        ((_tag(c, "type"), _tag(c, "topic"), c.parent_hash), c)
+        for c in dsm_events.all_checkpoints(records)
+        if "direction:in" in c.tags
+    ]
+
+
+def _produced(records):
+    return [c for c in dsm_events.all_checkpoints(records) if "direction:out" in c.tags]
+
+
+def _consume_checkpoint(run, expected):
+    [checkpoint] = [c for key, c in _consumed(run.records) if key == expected]
+    return checkpoint
+
+
+def _ddtrace_version(run):
+    """The major and minor version of ddtrace in the deployed layer."""
+    [request, *_] = dsm_events.stats_requests(run.records)
+    version = dsm_events.decode_stats(request)["TracerVersion"]
+    return tuple(int(n) for n in re.findall(r"\d+", version)[:2])
+
+
+@pytest.fixture(scope="module")
+def run(settings):
+    def ready(records, invocations):
+        arrived = {key for key, _ in _consumed(records)}
+        expected = {key for keys in CONSUMED.values() for key in keys}
+        return expected <= arrived and bool(_produced(records))
+
+    return run_function(
+        settings, FUNCTION_KEY, EVENTS, ready, expected_errors={"error"}
+    )
+
+
+# Consuming
+
+
+@pytest.mark.parametrize("label", CONSUMED)
+def test_consume_checkpoints(run, label):
+    for expected in CONSUMED[label]:
+        checkpoint = _consume_checkpoint(run, expected)
+        event_type, topic, _ = expected
+        tags = {"direction:in", "type:" + event_type, "topic:" + topic}
+        # test_eventbridge_exchange_tag checks the exchange tag.
+        assert {t for t in checkpoint.tags if not t.startswith("exchange:")} == tags
+
+
+@pytest.mark.parametrize("label", CONSUMED)
+def test_consume_latency(run, label):
+    for expected in CONSUMED[label]:
+        checkpoint = _consume_checkpoint(run, expected)
+        # One value each: one message per checkpoint
+        [pathway] = checkpoint.pathway_latency
+        [edge] = checkpoint.edge_latency
+        if expected[2] == 0:
+            # A new pathway starts when the message is consumed.
+            assert pathway < SHORT_LATENCY_S
+            assert edge < SHORT_LATENCY_S
+        else:
+            assert pathway == pytest.approx(PATHWAY_AGE_S, rel=LATENCY_TOLERANCE)
+            assert edge == pytest.approx(EDGE_AGE_S, rel=LATENCY_TOLERANCE)
+
+
+def test_no_other_consume_checkpoints(run):
+    # One per message, and none for the DynamoDB event
+    expected = [key for keys in CONSUMED.values() for key in keys]
+    assert sorted(key for key, _ in _consumed(run.records)) == sorted(expected)
+
+
+def test_eventbridge_exchange_tag(run):
+    exchange_tags = {
+        (_tag(c, "type"), tag)
+        for _, c in _consumed(run.records)
+        for tag in c.tags
+        if tag.startswith("exchange:")
+    }
+    if _ddtrace_version(run) >= EXCHANGE_TAG_VERSION:
+        assert exchange_tags == {("eventbridge", "exchange:" + EXCHANGE_NAME)}
+    else:
+        assert not exchange_tags
+
+
+# Producing
+
+
+def test_produce_continues_consumed_pathway(run):
+    # After a batch, the pathway continues from its first message, whose trace
+    # context also becomes the invocation's.
+    consumed = _consume_checkpoint(run, CONSUMED["sqs-batch"][0])
+    [produced] = _produced(run.records)
+    assert produced.tags == {"direction:out", "type:sqs", "topic:" + PRODUCE_QUEUE}
+    if produced.parent_hash == 0 and _ddtrace_version(run) < SHARED_PROCESSOR_VERSION:
+        pytest.xfail("ddtrace < 4.3 starts a new pathway for produced messages")
+    assert produced.parent_hash == consumed.hash
+    # Since the upstream pathway started, and since the message was consumed
+    [pathway] = produced.pathway_latency
+    [edge] = produced.edge_latency
+    assert pathway == pytest.approx(PATHWAY_AGE_S, rel=LATENCY_TOLERANCE)
+    assert edge < SHORT_LATENCY_S
+
+
+def test_pathway_injected_into_produced_message(run):
+    injected = run.invocations["sqs-batch"].response["injected"]
+    [produced] = _produced(run.records)
+    context = injected[dsm_events.PATHWAY_KEY]
+    assert dsm_events.pathway_hash(context) == produced.hash
+
+
+# Payload and logs
+
+
+def test_stats_tagged_with_service(run):
+    for request in dsm_events.stats_requests(run.records):
+        payload = dsm_events.decode_stats(request)
+        assert payload["Service"] == SERVICE
+        assert payload["Env"] == ENV
+        assert payload["Lang"] == "python"
+
+
+def test_no_unexpected_errors_logged(run):
+    # Only the Lambda runtime's entry for the failing invocation's error, which
+    # starts with its type and message, is expected.
+    response = run.invocations["error"].response
+    assert response["errorType"] == "ValueError"
+    assert response["errorMessage"] == FAILURE_MESSAGE
+    runtime_error = "[ERROR] %s: %s" % (response["errorType"], response["errorMessage"])
+    errors = [
+        line
+        for line in run.log_lines
+        if "[ERROR]" in line and not line.startswith(runtime_error)
+    ]
+    assert not errors

@@ -137,3 +137,16 @@ functions:
       DD_API_KEY: fake-agent-api-key
       DD_LLMOBS_ENABLED: true
       DD_LLMOBS_ML_APP: integration-tests
+
+  # dsm: Data Streams Monitoring checkpoints, sent through the extension by
+  # ddtrace's background thread
+  dsm_python:
+    name: integration-tests-python-${sls:stage}-dsm_${env:RUNTIME}
+    handler: dsm.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_DATA_STREAMS_ENABLED: true
+      DD_DSM_EXCHANGE_NAME: integration-bus
+      DD_ENV: integration-tests
