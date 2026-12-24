@@ -144,7 +144,7 @@ def run(settings):
         FUNCTION_KEY,
         EVENTS,
         ready,
-        expected_errors={"error"},
+        expected_errors={"error": "ValueError"},
         wait_after={label: _delivered(label) for label in EVENTS if label != "error"},
     )
 

@@ -137,3 +137,17 @@ functions:
       DD_API_KEY: fake-agent-api-key
       DD_LLMOBS_ENABLED: true
       DD_LLMOBS_ML_APP: integration-tests
+
+  # exception-replay: Exception Replay, enabled and uploaded by the library,
+  # sending through the extension
+  exception-replay_python:
+    name: integration-tests-python-${sls:stage}-exception-replay_${env:RUNTIME}
+    handler: exception_replay.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_EXCEPTION_REPLAY_ENABLED: true
+      # Leave uploading the snapshots to the wrapper, which uploads them at the
+      # end of each invocation, by delaying the library's periodic upload.
+      DD_DYNAMIC_INSTRUMENTATION_UPLOAD_INTERVAL_SECONDS: 300
