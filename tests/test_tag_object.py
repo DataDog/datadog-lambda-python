@@ -1,4 +1,3 @@
-import unittest
 from decimal import Decimal
 
 try:
@@ -8,7 +7,7 @@ except ImportError:
 from datadog_lambda.tag_object import tag_object
 
 
-class TestTagObject(unittest.TestCase):
+class TestTagObject:
     def test_tag_object(self):
         payload = {
             "hello": "world",

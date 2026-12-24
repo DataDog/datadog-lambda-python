@@ -1,5 +1,4 @@
 import time
-import unittest
 
 from sys import modules, meta_path
 from unittest.mock import MagicMock
@@ -12,31 +11,25 @@ import datadog_lambda.wrapper as wrapper
 from tests.utils import get_mock_context
 
 
-class TestColdStartTracingSetup(unittest.TestCase):
-    @pytest.fixture(autouse=True)
-    def _monkeypatch(self, monkeypatch):
-        self.monkeypatch = monkeypatch
-
-    def test_is_managed_instances_mode_when_set(self):
-        self.monkeypatch.setenv(
-            "AWS_LAMBDA_INITIALIZATION_TYPE", "lambda-managed-instances"
-        )
+class TestColdStartTracingSetup:
+    def test_is_managed_instances_mode_when_set(self, monkeypatch):
+        monkeypatch.setenv("AWS_LAMBDA_INITIALIZATION_TYPE", "lambda-managed-instances")
         assert cold_start.is_managed_instances_mode()
 
-    def test_is_not_managed_instances_mode_when_not_set(self):
-        self.monkeypatch.delenv("AWS_LAMBDA_INITIALIZATION_TYPE", raising=False)
+    def test_is_not_managed_instances_mode_when_not_set(self, monkeypatch):
+        monkeypatch.delenv("AWS_LAMBDA_INITIALIZATION_TYPE", raising=False)
         assert not cold_start.is_managed_instances_mode()
 
-    def test_is_not_managed_instances_mode_with_different_value(self):
-        self.monkeypatch.setenv("AWS_LAMBDA_INITIALIZATION_TYPE", "on-demand")
+    def test_is_not_managed_instances_mode_with_different_value(self, monkeypatch):
+        monkeypatch.setenv("AWS_LAMBDA_INITIALIZATION_TYPE", "on-demand")
         assert not cold_start.is_managed_instances_mode()
 
-    def test_initialize_cold_start_tracing_skips_in_managed_instances(self):
+    def test_initialize_cold_start_tracing_skips_in_managed_instances(
+        self, monkeypatch
+    ):
         # Set managed instances mode
-        self.monkeypatch.setenv(
-            "AWS_LAMBDA_INITIALIZATION_TYPE", "lambda-managed-instances"
-        )
-        self.monkeypatch.setenv("DD_COLD_START_TRACING", "true")
+        monkeypatch.setenv("AWS_LAMBDA_INITIALIZATION_TYPE", "lambda-managed-instances")
+        monkeypatch.setenv("DD_COLD_START_TRACING", "true")
         cold_start._cold_start = True
         cold_start._lambda_container_initialized = False
 
@@ -100,8 +93,8 @@ class TestColdStartTracingSetup(unittest.TestCase):
         cold_start.initialize_cold_start_tracing()  # safe to call
         meta_path.pop()
 
-    def test_not_wrapping_case(self):
-        self.monkeypatch.setenv("DD_COLD_START_TRACING", "false")
+    def test_not_wrapping_case(self, monkeypatch):
+        monkeypatch.setenv("DD_COLD_START_TRACING", "false")
         mock_importer = MagicMock()
         mock_module_spec = MagicMock()
         mock_module_spec.name = "test_name"
@@ -147,8 +140,9 @@ class TestColdStartTracingSetup(unittest.TestCase):
         assert cold_start.root_nodes[0].module_name == mock_module_spec.name
 
 
-class TestColdStartTracer(unittest.TestCase):
-    def setUp(self) -> None:
+class TestColdStartTracer:
+    @pytest.fixture(autouse=True)
+    def mock_tracer(self):
         mock_tracer = MagicMock()
         self.output_spans = []
         self.shared_mock_span = MagicMock()

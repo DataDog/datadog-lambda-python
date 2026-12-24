@@ -1,6 +1,5 @@
 import os
 import sys
-import unittest
 from unittest.mock import patch
 
 import pytest
@@ -8,8 +7,11 @@ import pytest
 from tests.utils import get_mock_context
 
 
-class TestHandler(unittest.TestCase):
-    def tearDown(self):
+class TestHandler:
+    @pytest.fixture(autouse=True)
+    def unload_handler(self):
+        # Each test imports datadog_lambda.handler to run its import-time code.
+        yield
         for mod in sys.modules.copy():
             if mod.startswith("datadog_lambda.handler"):
                 del sys.modules[mod]

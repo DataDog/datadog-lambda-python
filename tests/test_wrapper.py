@@ -1,11 +1,11 @@
 import base64
 import json
 import os
-import unittest
 import importlib
 import sys
 import pytest
 
+from contextlib import ExitStack
 from unittest.mock import MagicMock, patch, call, ANY
 from datadog_lambda.constants import TraceHeader
 
@@ -23,63 +23,58 @@ from tests.utils import get_mock_context, reset_xray_connection
 MAX_UINT_64BITS = (1 << 64) - 1
 
 
-class TestDatadogLambdaWrapper(unittest.TestCase):
+class TestDatadogLambdaWrapper:
     @pytest.fixture(autouse=True)
-    def _monkeypatch(self, monkeypatch):
-        self.monkeypatch = monkeypatch
-
-    def setUp(self):
+    def mock_wrapper_dependencies(self):
         # Force @datadog_lambda_wrapper to always create a real
         # (not no-op) wrapper.
-        patch("ddtrace.internal.remoteconfig.worker.RemoteConfigPoller").start()
-
         wrapper.datadog_lambda_wrapper._force_wrap = True
-        patcher = patch(
-            "datadog.threadstats.reporters.HttpReporter.flush_distributions"
-        )
-        self.mock_threadstats_flush_distributions = patcher.start()
-        self.addCleanup(patcher.stop)
 
-        patcher = patch("datadog_lambda.wrapper.extract_dd_trace_context")
-        self.mock_extract_dd_trace_context = patcher.start()
-        self.mock_extract_dd_trace_context.return_value = ({}, None, None)
-        self.addCleanup(patcher.stop)
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("ddtrace.internal.remoteconfig.worker.RemoteConfigPoller")
+            )
+            self.mock_threadstats_flush_distributions = stack.enter_context(
+                patch("datadog.threadstats.reporters.HttpReporter.flush_distributions")
+            )
 
-        patcher = patch("datadog_lambda.wrapper.set_correlation_ids")
-        self.mock_set_correlation_ids = patcher.start()
-        self.addCleanup(patcher.stop)
+            self.mock_extract_dd_trace_context = stack.enter_context(
+                patch("datadog_lambda.wrapper.extract_dd_trace_context")
+            )
+            self.mock_extract_dd_trace_context.return_value = ({}, None, None)
 
-        patcher = patch("datadog_lambda.wrapper.inject_correlation_ids")
-        self.mock_inject_correlation_ids = patcher.start()
-        self.addCleanup(patcher.stop)
+            self.mock_set_correlation_ids = stack.enter_context(
+                patch("datadog_lambda.wrapper.set_correlation_ids")
+            )
+            self.mock_inject_correlation_ids = stack.enter_context(
+                patch("datadog_lambda.wrapper.inject_correlation_ids")
+            )
 
-        patcher = patch("datadog_lambda.tags.get_cold_start_tag")
-        self.mock_get_cold_start_tag = patcher.start()
-        self.mock_get_cold_start_tag.return_value = "cold_start:true"
-        self.addCleanup(patcher.stop)
+            self.mock_get_cold_start_tag = stack.enter_context(
+                patch("datadog_lambda.tags.get_cold_start_tag")
+            )
+            self.mock_get_cold_start_tag.return_value = "cold_start:true"
 
-        patcher = patch("datadog_lambda.tags.runtime_tag", "runtime:python3.9")
-        self.mock_runtime_tag = patcher.start()
-        self.addCleanup(patcher.stop)
+            stack.enter_context(
+                patch("datadog_lambda.tags.runtime_tag", "runtime:python3.9")
+            )
+            self.mock_write_metric_point_to_stdout = stack.enter_context(
+                patch("datadog_lambda.metric.write_metric_point_to_stdout")
+            )
 
-        patcher = patch("datadog_lambda.metric.write_metric_point_to_stdout")
-        self.mock_write_metric_point_to_stdout = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        patcher = patch(
-            "datadog_lambda.tags.library_version_tag", "datadog_lambda:v6.6.6"
-        )
-        # Mock the layer version so we don't have to update tests on every version bump
-        self.mock_library_version_tag = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        patcher = patch(
-            "datadog_lambda.metric.dd_lambda_layer_tag",
-            "dd_lambda_layer:datadog-python39_X.X.X",
-        )
-        # Mock the layer version so we don't have to update tests on every version bump
-        self.mock_dd_lambda_layer_tag = patcher.start()
-        self.addCleanup(patcher.stop)
+            # Mock the layer version so we don't have to update tests on every version bump
+            stack.enter_context(
+                patch(
+                    "datadog_lambda.tags.library_version_tag", "datadog_lambda:v6.6.6"
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "datadog_lambda.metric.dd_lambda_layer_tag",
+                    "dd_lambda_layer:datadog-python39_X.X.X",
+                )
+            )
+            yield
 
     @patch("datadog_lambda.config.Config.trace_enabled", False)
     def test_datadog_lambda_wrapper(self):
@@ -121,8 +116,8 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
     # metrics_handler is chosen at import time from DD_FLUSH_TO_LOG, so setting
     # the env var here alone would leave metrics buffered in ThreadStats.
     @patch("datadog_lambda.metric.metrics_handler", MetricsHandler.FORWARDER)
-    def test_datadog_lambda_wrapper_flush_to_log(self):
-        self.monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
+    def test_datadog_lambda_wrapper_flush_to_log(self, monkeypatch):
+        monkeypatch.setenv("DD_FLUSH_TO_LOG", "True")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -192,8 +187,8 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
         metric_module.lambda_stats = ThreadStatsWriter(False)
 
     @patch("datadog_lambda.config.Config.trace_enabled", False)
-    def test_datadog_lambda_wrapper_inject_correlation_ids(self):
-        self.monkeypatch.setenv("DD_LOGS_INJECTION", "True")
+    def test_datadog_lambda_wrapper_inject_correlation_ids(self, monkeypatch):
+        monkeypatch.setenv("DD_LOGS_INJECTION", "True")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -469,10 +464,8 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
         self.mock_write_metric_point_to_stdout.assert_not_called()
 
-    def test_only_one_wrapper_in_use(self):
-        patcher = patch("datadog_lambda.metric.submit_invocations_metric")
-        self.mock_submit_invocations_metric = patcher.start()
-        self.addCleanup(patcher.stop)
+    @patch("datadog_lambda.metric.submit_invocations_metric")
+    def test_only_one_wrapper_in_use(self, mock_submit_invocations_metric):
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -488,11 +481,11 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
         lambda_handler_double_wrapped(lambda_event, get_mock_context())
 
-        self.mock_submit_invocations_metric.assert_called_once()
+        mock_submit_invocations_metric.assert_called_once()
 
-    def test_dd_requests_service_name_default(self):
+    def test_dd_requests_service_name_default(self, monkeypatch):
         # TODO(astuyve) this is now set by CI, so we need to null it out for this case
-        self.monkeypatch.setenv("DD_SERVICE", "aws.lambda")
+        monkeypatch.setenv("DD_SERVICE", "aws.lambda")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -500,8 +493,8 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
 
         assert os.environ.get("DD_REQUESTS_SERVICE_NAME") == "aws.lambda"
 
-    def test_dd_requests_service_name_set(self):
-        self.monkeypatch.setenv("DD_SERVICE", "myAwesomeService")
+    def test_dd_requests_service_name_set(self, monkeypatch):
+        monkeypatch.setenv("DD_SERVICE", "myAwesomeService")
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -562,7 +555,7 @@ class TestDatadogLambdaWrapper(unittest.TestCase):
             assert not MockPrintExc.called
 
 
-class TestLambdaWrapperWithTraceContext(unittest.TestCase):
+class TestLambdaWrapperWithTraceContext:
     xray_root = "1-5e272390-8c398be037738dc042009320"
     xray_parent = "94ae789b969f1cc5"
     xray_daemon_envvar = "localhost:1234"
@@ -578,12 +571,9 @@ class TestLambdaWrapperWithTraceContext(unittest.TestCase):
         },
         clear=True,
     )
-    def test_event_bridge_sqs_payload(self):
+    @patch("datadog_lambda.xray.sock.send")
+    def test_event_bridge_sqs_payload(self, mock_send):
         reset_xray_connection()
-
-        patcher = patch("datadog_lambda.xray.sock.send")
-        mock_send = patcher.start()
-        self.addCleanup(patcher.stop)
 
         def handler(event, context):
             return tracer.current_trace_context()
@@ -629,7 +619,7 @@ class TestLambdaWrapperWithTraceContext(unittest.TestCase):
         } == payload["metadata"]
 
 
-class TestLambdaWrapperFlushExtension(unittest.TestCase):
+class TestLambdaWrapperFlushExtension:
     @patch("datadog_lambda.config.Config.local_test", True)
     @patch("datadog_lambda.wrapper.should_use_extension", True)
     def test_local_test_true_flushing(self):
@@ -669,34 +659,13 @@ class TestLambdaWrapperFlushExtension(unittest.TestCase):
         assert len(flushes) == 0
 
 
-class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
+class TestLambdaWrapperAppsecBlocking:
     @pytest.fixture(autouse=True)
-    def _monkeypatch(self, monkeypatch):
-        self.monkeypatch = monkeypatch
-
-    def setUp(self):
-        self.monkeypatch.setenv("DD_APPSEC_ENABLED", "true")
-        self.monkeypatch.setenv("DD_TRACE_ENABLED", "true")
+    def appsec_enabled(self, monkeypatch):
+        monkeypatch.setenv("DD_APPSEC_ENABLED", "true")
+        monkeypatch.setenv("DD_TRACE_ENABLED", "true")
 
         importlib.reload(wrapper)
-
-        self.addCleanup(lambda: importlib.reload(wrapper))
-
-        patcher = patch("datadog_lambda.wrapper.asm_set_context")
-        self.mock_asm_set_context = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        patcher = patch("datadog_lambda.wrapper.asm_start_request")
-        self.mock_asm_start_request = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        patcher = patch("datadog_lambda.wrapper.asm_start_response")
-        self.mock_asm_start_response = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        patcher = patch("datadog_lambda.wrapper.get_asm_blocked_response")
-        self.mock_get_asm_blocking_response = patcher.start()
-        self.addCleanup(patcher.stop)
 
         with open("tests/event_samples/api-gateway.json") as f:
             self.api_gateway_request = json.loads(f.read())
@@ -709,6 +678,25 @@ class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
             "body": '{"message": "Blocked by AppSec"}',
             "isBase64Encoded": False,
         }
+
+        with ExitStack() as stack:
+            self.mock_asm_set_context = stack.enter_context(
+                patch("datadog_lambda.wrapper.asm_set_context")
+            )
+            self.mock_asm_start_request = stack.enter_context(
+                patch("datadog_lambda.wrapper.asm_start_request")
+            )
+            self.mock_asm_start_response = stack.enter_context(
+                patch("datadog_lambda.wrapper.asm_start_response")
+            )
+            self.mock_get_asm_blocking_response = stack.enter_context(
+                patch("datadog_lambda.wrapper.get_asm_blocked_response")
+            )
+            yield
+
+        # Runs before monkeypatch restores the environment, as the old
+        # addCleanup did.
+        importlib.reload(wrapper)
 
     def test_blocking_before(self):
         self.mock_get_asm_blocking_response.return_value = self.fake_blocking_response
@@ -791,8 +779,8 @@ class TestLambdaWrapperAppsecBlocking(unittest.TestCase):
         with pytest.raises(HandlerError):
             lambda_handler(self.api_gateway_request, get_mock_context())
 
-    def test_no_blocking_appsec_disabled(self):
-        self.monkeypatch.setenv("DD_APPSEC_ENABLED", "false")
+    def test_no_blocking_appsec_disabled(self, monkeypatch):
+        monkeypatch.setenv("DD_APPSEC_ENABLED", "false")
 
         importlib.reload(wrapper)
 
@@ -1016,29 +1004,30 @@ def test_profiling_import_errors_caught(monkeypatch):
     assert not hasattr(wrapper.datadog_lambda_wrapper, "prof")
 
 
-class TestAlbInferredSpanWrapper(unittest.TestCase):
+class TestAlbInferredSpanWrapper:
     """End-to-end wrapper tests for the inferred aws.alb span (FRSLES-851)."""
 
-    def setUp(self):
-        patch("ddtrace.internal.remoteconfig.worker.RemoteConfigPoller").start()
+    @pytest.fixture(autouse=True)
+    def mock_wrapper_dependencies(self):
         wrapper.datadog_lambda_wrapper._force_wrap = True
-
-        patcher = patch(
-            "datadog.threadstats.reporters.HttpReporter.flush_distributions"
-        )
-        self.mock_flush_distributions = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        patcher = patch("datadog_lambda.xray.send_segment")
-        self.mock_send_segment = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        patcher = patch("datadog_lambda.wrapper.create_dd_dummy_metadata_subsegment")
-        self.mock_create_dd_dummy_metadata_subsegment = patcher.start()
-        self.addCleanup(patcher.stop)
 
         with open("tests/event_samples/application-load-balancer.json") as f:
             self.alb_event = json.load(f)
+
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("ddtrace.internal.remoteconfig.worker.RemoteConfigPoller")
+            )
+            self.mock_flush_distributions = stack.enter_context(
+                patch("datadog.threadstats.reporters.HttpReporter.flush_distributions")
+            )
+            self.mock_send_segment = stack.enter_context(
+                patch("datadog_lambda.xray.send_segment")
+            )
+            self.mock_create_dd_dummy_metadata_subsegment = stack.enter_context(
+                patch("datadog_lambda.wrapper.create_dd_dummy_metadata_subsegment")
+            )
+            yield
 
     def _alb_response(self, status_code=200):
         return {
