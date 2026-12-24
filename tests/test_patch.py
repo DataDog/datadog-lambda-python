@@ -1,7 +1,9 @@
+import http.server
 import pytest
 import os
 import subprocess
 import sys
+import threading
 
 from unittest.mock import patch, MagicMock, call
 
@@ -16,7 +18,41 @@ def reset_patches():
     unpatch_requests()
 
 
+@pytest.fixture
+def local_server():
+    """Local HTTP server that records the headers of each request it receives,
+    so the tests don't depend on reaching an external host."""
+    received_headers = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            received_headers.append(dict(self.headers))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
+    thread.start()
+    server.received_headers = received_headers
+    yield server
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
 class TestPatchHTTPClients:
+    @pytest.fixture(autouse=True)
+    def server(self, local_server):
+        self.server = local_server
+        self.host, self.port = local_server.server_address
+        self.url = "http://{}:{}/".format(self.host, self.port)
+
     @pytest.fixture(autouse=True)
     def mock_get_dd_trace_context(self):
         with patch("datadog_lambda.patch.get_dd_trace_context") as mock:
@@ -30,22 +66,26 @@ class TestPatchHTTPClients:
 
     def test_patch_http(self):
         _patch_http()
-        from http.client import HTTPSConnection
+        from http.client import HTTPConnection
 
-        conn = HTTPSConnection("www.datadoghq.com")
+        conn = HTTPConnection(self.host, self.port)
         conn.request("GET", "/")
         conn.getresponse()
 
         self.mock_get_dd_trace_context.assert_called()
+        (received,) = self.server.received_headers
+        assert received[TraceHeader.TRACE_ID] == "123"
+        assert received[TraceHeader.PARENT_ID] == "321"
+        assert received[TraceHeader.SAMPLING_PRIORITY] == "2"
 
     def test_patch_http_dict_headers(self):
         _patch_http()
-        from http.client import HTTPSConnection
+        from http.client import HTTPConnection
 
         headers = MagicMock(spec=dict)
         headers["fake-header"] = "fake-value"
 
-        conn = HTTPSConnection("www.datadoghq.com")
+        conn = HTTPConnection(self.host, self.port)
         conn.request("GET", "/", headers=headers)
         conn.getresponse()
 
@@ -54,13 +94,13 @@ class TestPatchHTTPClients:
 
     def test_patch_http_dict_like_headers(self):
         _patch_http()
-        from http.client import HTTPSConnection
+        from http.client import HTTPConnection
         from collections.abc import MutableMapping
 
         headers = MagicMock(spec=MutableMapping)
         headers["fake-header"] = "fake-value"
 
-        conn = HTTPSConnection("www.datadoghq.com")
+        conn = HTTPConnection(self.host, self.port)
         conn.request("GET", "/", headers=headers)
         conn.getresponse()
 
@@ -71,32 +111,38 @@ class TestPatchHTTPClients:
         _ensure_patch_requests()
         import requests
 
-        r = requests.get("https://www.datadoghq.com/")
+        r = requests.get(self.url)
         self.mock_get_dd_trace_context.assert_called()
         assert r.request.headers[TraceHeader.TRACE_ID] == "123"
         assert r.request.headers[TraceHeader.PARENT_ID] == "321"
         assert r.request.headers[TraceHeader.SAMPLING_PRIORITY] == "2"
+        (received,) = self.server.received_headers
+        assert received[TraceHeader.TRACE_ID] == "123"
 
     def test_patch_requests_with_headers(self):
         _ensure_patch_requests()
         import requests
 
-        r = requests.get("https://www.datadoghq.com/", headers={"key": "value"})
+        r = requests.get(self.url, headers={"key": "value"})
         self.mock_get_dd_trace_context.assert_called()
         assert r.request.headers["key"] == "value"
         assert r.request.headers[TraceHeader.TRACE_ID] == "123"
         assert r.request.headers[TraceHeader.PARENT_ID] == "321"
         assert r.request.headers[TraceHeader.SAMPLING_PRIORITY] == "2"
+        (received,) = self.server.received_headers
+        assert received[TraceHeader.TRACE_ID] == "123"
 
     def test_patch_requests_with_headers_none(self):
         _ensure_patch_requests()
         import requests
 
-        r = requests.get("https://www.datadoghq.com/", headers=None)
+        r = requests.get(self.url, headers=None)
         self.mock_get_dd_trace_context.assert_called()
         assert r.request.headers[TraceHeader.TRACE_ID] == "123"
         assert r.request.headers[TraceHeader.PARENT_ID] == "321"
         assert r.request.headers[TraceHeader.SAMPLING_PRIORITY] == "2"
+        (received,) = self.server.received_headers
+        assert received[TraceHeader.TRACE_ID] == "123"
 
 
 @patch("datadog_lambda.patch.patch_all_dd")
