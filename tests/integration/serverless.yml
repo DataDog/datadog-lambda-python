@@ -136,3 +136,6 @@ functions:
     environment:
       DD_API_KEY: fake-agent-api-key
       DD_EXCEPTION_REPLAY_ENABLED: true
+      # Leave uploading the snapshots to the wrapper, which uploads them at the
+      # end of each invocation, by delaying the library's periodic upload.
+      DD_DYNAMIC_INSTRUMENTATION_UPLOAD_INTERVAL_SECONDS: 300
