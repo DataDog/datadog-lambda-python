@@ -25,10 +25,10 @@ MAX_UINT_64BITS = (1 << 64) - 1
 
 class TestDatadogLambdaWrapper:
     @pytest.fixture(autouse=True)
-    def mock_wrapper_dependencies(self):
+    def mock_wrapper_dependencies(self, monkeypatch):
         # Force @datadog_lambda_wrapper to always create a real
         # (not no-op) wrapper.
-        wrapper.datadog_lambda_wrapper._force_wrap = True
+        monkeypatch.setattr(wrapper.datadog_lambda_wrapper, "_force_wrap", True)
 
         with ExitStack() as stack:
             stack.enter_context(
@@ -465,7 +465,7 @@ class TestDatadogLambdaWrapper:
         self.mock_write_metric_point_to_stdout.assert_not_called()
 
     @patch("datadog_lambda.metric.submit_invocations_metric")
-    def test_only_one_wrapper_in_use(self, mock_submit_invocations_metric):
+    def test_only_one_wrapper_in_use(self, mock_submit_invocations_metric, monkeypatch):
 
         @wrapper.datadog_lambda_wrapper
         def lambda_handler(event, context):
@@ -473,7 +473,7 @@ class TestDatadogLambdaWrapper:
 
         # Turn off _force_wrap to emulate the nested wrapper scenario,
         # the second @datadog_lambda_wrapper should actually be no-op.
-        wrapper.datadog_lambda_wrapper._force_wrap = False
+        monkeypatch.setattr(wrapper.datadog_lambda_wrapper, "_force_wrap", False)
 
         lambda_handler_double_wrapped = wrapper.datadog_lambda_wrapper(lambda_handler)
 
@@ -1008,8 +1008,8 @@ class TestAlbInferredSpanWrapper:
     """End-to-end wrapper tests for the inferred aws.alb span (FRSLES-851)."""
 
     @pytest.fixture(autouse=True)
-    def mock_wrapper_dependencies(self):
-        wrapper.datadog_lambda_wrapper._force_wrap = True
+    def mock_wrapper_dependencies(self, monkeypatch):
+        monkeypatch.setattr(wrapper.datadog_lambda_wrapper, "_force_wrap", True)
 
         with open("tests/event_samples/application-load-balancer.json") as f:
             self.alb_event = json.load(f)
