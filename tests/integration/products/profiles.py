@@ -14,7 +14,7 @@ import json
 from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
-import protobuf
+import protobuf_decoder
 
 PROFILE_PATH = "/profiling/v1/input"
 _ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
@@ -82,7 +82,7 @@ def _ints(value) -> List[int]:
         return [value]
     out, i = [], 0
     while i < len(value):
-        n, i = protobuf.varint(value, i)
+        n, i = protobuf_decoder.varint(value, i)
         out.append(n)
     return out
 
@@ -90,35 +90,35 @@ def _ints(value) -> List[int]:
 def _decode_pprof(data: bytes) -> Tuple[List[str], List[Sample]]:
     # Field numbers from pprof's profile.proto
     profile: Dict[int, list] = {}
-    for number, value in protobuf.fields(data):
+    for number, value in protobuf_decoder.fields(data):
         profile.setdefault(number, []).append(value)
     strings = [s.decode("utf-8", "replace") for s in profile.get(6, [])]
 
     sample_types = []
     for value_type in profile.get(1, []):
-        fields = dict(protobuf.fields(value_type))
+        fields = dict(protobuf_decoder.fields(value_type))
         sample_types.append(strings[fields.get(1, 0)])
 
     functions = {}
     for function in profile.get(5, []):
-        fields = dict(protobuf.fields(function))
+        fields = dict(protobuf_decoder.fields(function))
         functions[fields.get(1, 0)] = strings[fields.get(2, 0)]
 
     locations = {}
     for location in profile.get(4, []):
         location_id, names = 0, []
-        for number, value in protobuf.fields(location):
+        for number, value in protobuf_decoder.fields(location):
             if number == 1:
                 location_id = value
             elif number == 4:  # Line: inlined functions, innermost first
-                function_id = dict(protobuf.fields(value)).get(1, 0)
+                function_id = dict(protobuf_decoder.fields(value)).get(1, 0)
                 names.append(functions.get(function_id, ""))
         locations[location_id] = names
 
     samples = []
     for sample in profile.get(2, []):
         location_ids, values = [], []
-        for number, value in protobuf.fields(sample):
+        for number, value in protobuf_decoder.fields(sample):
             if number == 1:
                 location_ids += _ints(value)
             elif number == 2:

@@ -4,17 +4,19 @@ agent).
 With DD_DATA_STREAMS_ENABLED, the library sets a consume checkpoint for each
 message in the trigger's event, continuing the pathway from the context the
 message carries. The tests invoke the function with an event per supported
-trigger, and check the checkpoints the library sends through the extension. One
-invocation also produces a message, which must continue the consumed message's
-pathway, and one fails after its message was consumed.
+trigger, and check the checkpoints the library sends through the extension. Two
+invocations also produce a message. One consumed a message, whose pathway the
+produced message must continue. The other's trigger is one Data Streams
+Monitoring doesn't support, so the produced message must start a new pathway.
 
 Unlike for LLM Observability and Exception Replay, the wrapper doesn't flush
 checkpoints at the end of an invocation: ddtrace's background thread sends them
 every 10 seconds, when the sandbox isn't frozen. The function shortens that
-interval (see dsm.py), and every invocation runs for longer than it, so
+interval, and makes every invocation run for longer than it (see dsm.py), so
 each sends its own checkpoints even if Lambda runs the next in a new sandbox.
-These tests don't check that the checkpoints of an invocation shorter than the
-interval arrive."""
+That includes the invocation that fails, which raises after the wait. These
+tests don't check that checkpoints arrive if the handler returns or raises
+before the interval has passed."""
 
 from __future__ import annotations
 
@@ -38,9 +40,6 @@ EXCHANGE_TAG_VERSION = (4, 14)
 # use separate processors, so a produced message doesn't continue the consumed
 # message's pathway. Python 3.8 and 3.9 get ddtrace 3.x.
 SHARED_PROCESSOR_VERSION = (4, 3)
-# How long each invocation runs. Longer than the 1 second between ddtrace's
-# flushes, set in dsm.py
-WAIT_S = 3
 
 # How long before the tests each upstream pathway started, and its message was
 # produced. Long enough that neither the time the tests take nor clock skew
@@ -54,8 +53,9 @@ SHORT_LATENCY_S = 5
 
 DETAIL_TYPE = "integration.detail"
 FAILURE_MESSAGE = "integration-dsm-failure"  # Raised by dsm.py
-PRODUCE_QUEUE = "produced-queue"
-PRODUCE_QUEUE_URL = "https://sqs.eu-west-1.amazonaws.com/123456789012/" + PRODUCE_QUEUE
+QUEUE_URL_PREFIX = "https://sqs.eu-west-1.amazonaws.com/123456789012/"
+# The queues the invocations that produce a message send it to
+PRODUCED = {"sqs-batch": "from-batch", "dynamodb": "from-dynamodb"}
 
 
 def _upstream(n):
@@ -141,7 +141,6 @@ EVENTS = {
     "sqs-no-context": {"Records": [_sqs_record("no-context")]},
     "sqs-batch": {
         "Records": [_sqs_record("batch", 2), _sqs_record("batch", 3)],
-        "produce_to": PRODUCE_QUEUE_URL,
     },
     "sns": _sns_event("topic", 4),
     "sns-sqs": {
@@ -160,11 +159,12 @@ EVENTS = {
         ]
     },
     "error": {"Records": [_sqs_record("failing", 10)], "fail": True},
-    # A trigger Data Streams Monitoring doesn't support
+    # A trigger Data Streams Monitoring doesn't support. It comes after the others
+    # so that a pathway one of them left behind can affect its produced message.
     "dynamodb": load_event("dynamodb"),
 }
-for _event in EVENTS.values():
-    _event["wait_s"] = WAIT_S
+for _label, _queue in PRODUCED.items():
+    EVENTS[_label]["produce_to"] = QUEUE_URL_PREFIX + _queue
 
 # The consume checkpoints each event must lead to: (type, topic, parent hash)
 CONSUMED = {
@@ -184,7 +184,7 @@ CONSUMED = {
     ],
     "eventbridge": [("eventbridge", DETAIL_TYPE, _upstream(8))],
     "eventbridge-sqs": [("sqs", _arn("sqs", "from-eventbridge"), _upstream(9))],
-    # Consumed even though the handler raises
+    # Consumed before the handler runs, and sent before it raises
     "error": [("sqs", _arn("sqs", "failing"), _upstream(10))],
 }
 
@@ -213,8 +213,31 @@ def _produced(records):
     return [c for c in dsm_events.all_checkpoints(records) if "direction:out" in c.tags]
 
 
+def _missing(records):
+    """The expected checkpoints that haven't arrived, by event label."""
+    consumed = {key for key, _ in _consumed(records)}
+    produced = {_tag(c, "topic") for c in _produced(records)}
+    return [
+        (label, key)
+        for label, keys in CONSUMED.items()
+        for key in keys
+        if key not in consumed
+    ] + [
+        (label, "produced", queue)
+        for label, queue in PRODUCED.items()
+        if queue not in produced
+    ]
+
+
 def _consume_checkpoint(run, expected):
     [checkpoint] = [c for key, c in _consumed(run.records) if key == expected]
+    return checkpoint
+
+
+def _produce_checkpoint(run, label):
+    queue = PRODUCED[label]
+    [checkpoint] = [c for c in _produced(run.records) if _tag(c, "topic") == queue]
+    assert checkpoint.tags == {"direction:out", "type:sqs", "topic:" + queue}
     return checkpoint
 
 
@@ -228,12 +251,15 @@ def _ddtrace_version(run):
 @pytest.fixture(scope="module")
 def run(settings):
     def ready(records, invocations):
-        arrived = {key for key, _ in _consumed(records)}
-        expected = {key for keys in CONSUMED.values() for key in keys}
-        return expected <= arrived and bool(_produced(records))
+        return not _missing(records)
 
     return run_function(
-        settings, FUNCTION_KEY, EVENTS, ready, expected_errors={"error": "ValueError"}
+        settings,
+        FUNCTION_KEY,
+        EVENTS,
+        ready,
+        expected_errors={"error": "ValueError"},
+        missing=_missing,
     )
 
 
@@ -292,8 +318,7 @@ def test_produce_continues_consumed_pathway(run):
     # After a batch, the pathway continues from its first message, whose trace
     # context also becomes the invocation's.
     consumed = _consume_checkpoint(run, CONSUMED["sqs-batch"][0])
-    [produced] = _produced(run.records)
-    assert produced.tags == {"direction:out", "type:sqs", "topic:" + PRODUCE_QUEUE}
+    produced = _produce_checkpoint(run, "sqs-batch")
     if produced.parent_hash == 0 and _ddtrace_version(run) < SHARED_PROCESSOR_VERSION:
         pytest.xfail("ddtrace < 4.3 starts a new pathway for produced messages")
     assert produced.parent_hash == consumed.hash
@@ -306,7 +331,7 @@ def test_produce_continues_consumed_pathway(run):
 
 def test_pathway_injected_into_produced_message(run):
     response = run.invocations["sqs-batch"].response
-    [produced] = _produced(run.records)
+    produced = _produce_checkpoint(run, "sqs-batch")
     pathway_hash, start_ms, edge_start_ms = dsm_events.decode_pathway(
         response["injected"][dsm_events.PATHWAY_KEY]
     )
@@ -321,6 +346,36 @@ def test_pathway_injected_into_produced_message(run):
     else:
         # To within the rounding to whole milliseconds
         assert start_ms / 1000 == pytest.approx(NOW_S - PATHWAY_AGE_S, abs=0.01)
+
+
+def test_produce_without_consume_starts_new_pathway(run):
+    response = run.invocations["dynamodb"].response
+    produced = _produce_checkpoint(run, "dynamodb")
+    earlier = {c.hash for _, c in _consumed(run.records)}
+    if (
+        produced.parent_hash in earlier
+        and _ddtrace_version(run) >= SHARED_PROCESSOR_VERSION
+    ):
+        # A known bug: ddtrace keeps the current pathway in a thread-local, which
+        # nothing resets between invocations. Remove this when it's fixed.
+        pytest.xfail("continues the pathway of an earlier invocation's message")
+    assert produced.parent_hash == 0
+    [pathway] = produced.pathway_latency
+    [edge] = produced.edge_latency
+    assert pathway < SHORT_LATENCY_S
+    assert edge < SHORT_LATENCY_S
+    pathway_hash, start_ms, edge_start_ms = dsm_events.decode_pathway(
+        response["injected"][dsm_events.PATHWAY_KEY]
+    )
+    assert pathway_hash == produced.hash
+    before_ms, after_ms = response["sent_between_ms"]
+    assert before_ms <= start_ms <= edge_start_ms <= after_ms
+    # In a new sandbox there is no earlier pathway to continue. Lambda can
+    # replace a sandbox at any time, which isn't a failure.
+    if response["sandbox_id"] not in {
+        run.invocations[label].response.get("sandbox_id") for label in CONSUMED
+    }:
+        pytest.skip("Lambda didn't reuse the sandbox")
 
 
 # Payload and logs

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Dict, FrozenSet, List, Tuple
 
 import agent_log
-import protobuf
+import protobuf_decoder
 
 PIPELINE_STATS_PATH = "/v0.1/pipeline_stats"
 # The key of the pathway context in a message's "_datadog" carrier
@@ -59,13 +59,13 @@ def decode_stats(record: agent_log.Record) -> Dict:
 def sketch_values(data: bytes) -> Tuple[float, ...]:
     """The values added to a DDSketch, smallest first, to within about 2%."""
     # Field numbers from DDSketch.proto
-    sketch = dict(protobuf.fields(data))
+    sketch = dict(protobuf_decoder.fields(data))
     if sketch.get(3):
         raise ValueError("negative DDSketch values are not supported")
-    mapping = dict(protobuf.fields(sketch[1]))
+    mapping = dict(protobuf_decoder.fields(sketch[1]))
     [gamma] = struct.unpack("<d", mapping[1])
     [index_offset] = struct.unpack("<d", mapping.get(2, bytes(8)))
-    store = dict(protobuf.fields(sketch.get(2, b"")))
+    store = dict(protobuf_decoder.fields(sketch.get(2, b"")))
     if 1 in store:
         raise ValueError("sparse DDSketch bins are not supported")
     [zeros] = struct.unpack("<d", sketch.get(4, bytes(8)))
@@ -119,7 +119,7 @@ def decode_pathway(context: str) -> Tuple[int, int, int]:
     times = []
     i = 8
     while i < len(data):
-        value, i = protobuf.varint(data, i)
+        value, i = protobuf_decoder.varint(data, i)
         times.append((value >> 1) ^ -(value & 1))  # zigzag
     if len(times) != 2:
         raise ValueError("expected 2 times in the pathway context, got %r" % (times,))
