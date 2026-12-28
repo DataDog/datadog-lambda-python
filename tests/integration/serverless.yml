@@ -155,3 +155,6 @@ functions:
       # extension.
       DD_API_KEY: ""
       DD_ENV: integration-tests
+      # Shorter than the first invocation, so that it loads the flags again even
+      # in a sandbox left warm by an earlier run on the same stack.
+      DD_FEATURE_FLAGS_CONFIGURATION_SOURCE_AGENTLESS_POLL_INTERVAL_SECONDS: "5"

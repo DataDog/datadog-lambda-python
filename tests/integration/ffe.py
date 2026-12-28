@@ -11,6 +11,7 @@ functions, and waits for the flags. The event picks what the invocation does:
 """
 
 import time
+import uuid
 
 # datadog_lambda must be imported before ddtrace: datadog_lambda.config sets
 # env vars that ddtrace reads when it loads, as in customers' functions.
@@ -21,6 +22,8 @@ from openfeature import api
 from openfeature.evaluation_context import EvaluationContext
 
 FAILURE_MESSAGE = "integration-ffe-failure"
+# Returned by each invocation, to show which ones ran in the same sandbox
+SANDBOX_ID = uuid.uuid4().hex
 
 # Raises if no flags arrive in time.
 api.set_provider_and_wait(DataDogProvider())
@@ -48,4 +51,4 @@ def handle(event, context):
     time.sleep(event["wait_s"])
     if event.get("fail"):
         raise ValueError(FAILURE_MESSAGE)
-    return {"statusCode": 200, "results": results}
+    return {"statusCode": 200, "results": results, "sandbox_id": SANDBOX_ID}

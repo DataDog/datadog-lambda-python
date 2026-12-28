@@ -15,7 +15,8 @@ before the next invocation. These tests don't check that the events of a
 shorter invocation arrive.
 
 The tests are skipped with ddtrace older than MIN_DDTRACE_VERSION, which
-includes Python 3.8 and 3.9: they get ddtrace 3.x."""
+includes Python 3.8 and 3.9: they get ddtrace 3.x. They are also skipped with
+dd-trace-py's builds for Lambda (ddtrace_serverless), which leave FFE out."""
 
 from __future__ import annotations
 
@@ -203,7 +204,9 @@ def _warm_delivered(records):
 
 @pytest.fixture(scope="module")
 def run(settings):
-    version = settings.ddtrace_version()
+    name, version = settings.ddtrace_build()
+    if name == "ddtrace_serverless":
+        pytest.skip("ddtrace_serverless is built without FFE")
     if version < MIN_DDTRACE_VERSION:
         pytest.skip("needs ddtrace %d.%d, not %d.%d" % (MIN_DDTRACE_VERSION + version))
 
@@ -274,6 +277,8 @@ def test_exposure_sent_once(run, name):
 
 
 def test_exposure_from_warm_invocation(run):
+    sandboxes = [run.invocations[k].response["sandbox_id"] for k in ("cold", "warm")]
+    assert sandboxes[0] == sandboxes[1], "Lambda didn't reuse the sandbox"
     _assert_exposed_once(run, "boolean", "warm")
 
 
@@ -339,6 +344,8 @@ def test_events_sent_through_evp_proxy(run, path):
     requests = ffe_events.requests_to(run.records, path)
     assert requests
     for request in requests:
+        # The extension accepts only POST; the fake agent accepts any method.
+        assert request.fields["method"] == "POST"
         subdomain = request.fields["headers"][ffe_events.EVP_SUBDOMAIN_HEADER]
         assert subdomain == "event-platform-intake"
         context = agent_log.json_body(request)["context"]

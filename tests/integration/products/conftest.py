@@ -9,7 +9,7 @@ Environment:
   INTEGRATION_RUNTIME_KEY  runtime key used in function names, e.g. python313
   INTEGRATION_REGION       default eu-west-1
   INTEGRATION_LAYER        path of the deployed layer's zip file, for the tests
-                           that depend on the version of ddtrace in it
+                           that depend on the build of ddtrace in it
 """
 
 from __future__ import annotations
@@ -58,24 +58,26 @@ class Settings:
             self.runtime_key,
         )
 
-    def ddtrace_version(self) -> Tuple[int, int]:
-        """The major and minor version of ddtrace in the deployed layer. It isn't
-        always the newest: dd-trace-py's CI runs these tests with its own builds,
-        including those of older release branches."""
+    def ddtrace_build(self) -> Tuple[str, Tuple[int, int]]:
+        """The name, and major and minor version, of the ddtrace package in the
+        deployed layer. The name is "ddtrace", or "ddtrace_serverless" for
+        dd-trace-py's builds for Lambda, which leave out some products. The layer
+        can be built with one of those, or with an older version
+        (scripts/build_layers.sh)."""
         with zipfile.ZipFile(os.environ["INTEGRATION_LAYER"]) as layer:
-            [version] = {
+            [build] = {
                 match.groups()
                 for name in layer.namelist()
-                # dd-trace-py's builds for Lambda are named ddtrace_serverless.
                 for match in [
                     re.search(
-                        r"/ddtrace(?:_serverless)?-(\d+)\.(\d+)[^/]*\.dist-info/", name
+                        r"/(ddtrace(?:_serverless)?)-(\d+)\.(\d+)[^/]*\.dist-info/",
+                        name,
                     )
                 ]
                 if match
             }
-        major, minor = version
-        return int(major), int(minor)
+        name, major, minor = build
+        return name, (int(major), int(minor))
 
 
 @pytest.fixture(scope="session")
