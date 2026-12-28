@@ -233,7 +233,7 @@ def run(settings):
         return expected <= arrived and bool(_produced(records))
 
     return run_function(
-        settings, FUNCTION_KEY, EVENTS, ready, expected_errors={"error"}
+        settings, FUNCTION_KEY, EVENTS, ready, expected_errors={"error": "ValueError"}
     )
 
 
