@@ -137,3 +137,21 @@ functions:
       DD_API_KEY: fake-agent-api-key
       DD_LLMOBS_ENABLED: true
       DD_LLMOBS_ML_APP: integration-tests
+
+  # ffe: feature flags, loaded through the extension, and the exposures and
+  # evaluation counts ddtrace's background threads send through it. Not invoked
+  # on Python 3.8 and 3.9 (see products/test_ffe.py).
+  ffe_python:
+    name: integration-tests-python-${sls:stage}-ffe_${env:RUNTIME}
+    handler: ffe.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    # ddtrace sends evaluation counts every 10 seconds, so one test invocation
+    # runs for 12.
+    timeout: 30
+    environment:
+      # Empty, as when only the extension can read the key (for example with
+      # DD_API_KEY_SECRET_ARN): the library then loads flags through the
+      # extension.
+      DD_API_KEY: ""
+      DD_ENV: integration-tests
