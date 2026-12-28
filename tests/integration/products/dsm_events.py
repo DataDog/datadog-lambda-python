@@ -112,6 +112,16 @@ def encode_pathway(pathway_hash: int, start_ms: int, edge_start_ms: int) -> str:
     ).decode()
 
 
-def pathway_hash(context: str) -> int:
-    """The hash in a pathway context."""
-    return struct.unpack("<Q", base64.b64decode(context)[:8])[0]
+def decode_pathway(context: str) -> Tuple[int, int, int]:
+    """The hash, pathway start and edge start (in ms) in a pathway context."""
+    data = base64.b64decode(context, validate=True)
+    [pathway_hash] = struct.unpack("<Q", data[:8])
+    times = []
+    i = 8
+    while i < len(data):
+        value, i = protobuf.varint(data, i)
+        times.append((value >> 1) ^ -(value & 1))  # zigzag
+    if len(times) != 2:
+        raise ValueError("expected 2 times in the pathway context, got %r" % (times,))
+    start_ms, edge_start_ms = times
+    return pathway_hash, start_ms, edge_start_ms

@@ -78,4 +78,10 @@ def test_pathway_context():
     context = dsm_events.encode_pathway(2**64 - 2, 300, 1)
     # 300 is 600 as a zigzag, so the varint bytes d8 04; 1 is 2
     assert base64.b64decode(context) == b"\xfe" + b"\xff" * 7 + b"\xd8\x04\x02"
-    assert dsm_events.pathway_hash(context) == 2**64 - 2
+    assert dsm_events.decode_pathway(context) == (2**64 - 2, 300, 1)
+
+
+def test_pathway_context_without_times_rejected():
+    context = base64.b64encode(bytes(8)).decode()
+    with pytest.raises(ValueError, match="expected 2 times"):
+        dsm_events.decode_pathway(context)
