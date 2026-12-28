@@ -5,8 +5,9 @@ The library sets the consume checkpoints before the handler runs, from the
 trigger's event. The tests add these keys to an event to make the handler do
 more:
 - "produce_to": send an SQS message to this queue URL, and return the
-  "_datadog" attribute ddtrace injected into it. A botocore Stubber answers the
-  call, inside the instrumented call.
+  "_datadog" attribute ddtrace injected into it, and the times (in ms) just
+  before and after the call. A botocore Stubber answers the call, inside the
+  instrumented call.
 - "wait_s": keep running this many seconds, for ddtrace's background thread to
   send the checkpoints.
 - "fail": raise an error, after waiting.
@@ -41,16 +42,21 @@ def send_message(queue_url):
     )
     with Stubber(client) as stubber:
         stubber.add_response("send_message", {"MessageId": "stubbed"})
+        before_ms = int(time.time() * 1000)
         client.send_message(QueueUrl=queue_url, MessageBody="integration")
-    return json.loads(sent["MessageAttributes"]["_datadog"]["StringValue"])
+        after_ms = int(time.time() * 1000)
+    return {
+        "injected": json.loads(sent["MessageAttributes"]["_datadog"]["StringValue"]),
+        "sent_between_ms": [before_ms, after_ms],
+    }
 
 
 @datadog_lambda_wrapper
 def handle(event, context):
-    injected = None
+    produced = {}
     if "produce_to" in event:
-        injected = send_message(event["produce_to"])
+        produced = send_message(event["produce_to"])
     time.sleep(event.get("wait_s", 0))
     if event.get("fail"):
         raise ValueError(FAILURE_MESSAGE)
-    return {"statusCode": 200, "injected": injected}
+    return dict(produced, statusCode=200)

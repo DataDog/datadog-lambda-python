@@ -305,19 +305,19 @@ def test_produce_continues_consumed_pathway(run):
 
 
 def test_pathway_injected_into_produced_message(run):
-    injected = run.invocations["sqs-batch"].response["injected"]
+    response = run.invocations["sqs-batch"].response
     [produced] = _produced(run.records)
     pathway_hash, start_ms, edge_start_ms = dsm_events.decode_pathway(
-        injected[dsm_events.PATHWAY_KEY]
+        response["injected"][dsm_events.PATHWAY_KEY]
     )
     assert pathway_hash == produced.hash
     # The next consumer measures its latencies from these: since the upstream
     # pathway started, and since this message was produced.
-    just_now = pytest.approx(NOW_S, abs=EDGE_AGE_S * LATENCY_TOLERANCE)
-    assert edge_start_ms / 1000 == just_now
+    before_ms, after_ms = response["sent_between_ms"]
+    assert before_ms <= edge_start_ms <= after_ms
     if produced.parent_hash == 0 and _ddtrace_version(run) < SHARED_PROCESSOR_VERSION:
         # A new pathway: see test_produce_continues_consumed_pathway.
-        assert start_ms / 1000 == just_now
+        assert before_ms <= start_ms <= after_ms
     else:
         # To within the rounding to whole milliseconds
         assert start_ms / 1000 == pytest.approx(NOW_S - PATHWAY_AGE_S, abs=0.01)
