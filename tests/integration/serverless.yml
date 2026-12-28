@@ -164,3 +164,24 @@ functions:
       # Leave uploading the snapshots to the wrapper, which uploads them at the
       # end of each invocation, by delaying the library's periodic upload.
       DD_DYNAMIC_INSTRUMENTATION_UPLOAD_INTERVAL_SECONDS: 300
+
+  # ffe: feature flags, loaded through the extension, and the exposures and
+  # evaluation counts ddtrace's background threads send through it. Not invoked
+  # with older versions of ddtrace (see products/test_ffe.py).
+  ffe_python:
+    name: integration-tests-python-${sls:stage}-ffe_${env:RUNTIME}
+    handler: ffe.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    # ddtrace sends evaluation counts every 10 seconds, so one test invocation
+    # runs for 12.
+    timeout: 30
+    environment:
+      # Empty, as when only the extension can read the key (for example with
+      # DD_API_KEY_SECRET_ARN): the library then loads flags through the
+      # extension.
+      DD_API_KEY: ""
+      DD_ENV: integration-tests
+      # Shorter than the first invocation, so that it loads the flags again even
+      # in a sandbox left warm by an earlier run on the same stack.
+      DD_FEATURE_FLAGS_CONFIGURATION_SOURCE_AGENTLESS_POLL_INTERVAL_SECONDS: "5"

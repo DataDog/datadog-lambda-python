@@ -46,6 +46,13 @@ TRACE_PATHS = ("/v0.4/traces", "/v0.5/traces")
 # the product tests pass against endpoints the extension doesn't serve.
 INFO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "info.json")
 
+# Feature flags. The extension forwards these requests to Datadog and returns
+# the reply; the fake agent replies with flag_config.json instead.
+FLAG_CONFIG_ENDPOINT = "/api/v2/feature-flagging/config/rules-based/server"
+FLAG_CONFIG_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "flag_config.json"
+)
+
 
 def _load_info(path=INFO_PATH):
     try:
@@ -56,6 +63,11 @@ def _load_info(path=INFO_PATH):
             "%s is missing. scripts/run_integration_tests.sh writes it from the "
             "Datadog Extension's /info before deploying." % path
         )
+
+
+def _load_flag_config(path=FLAG_CONFIG_PATH):
+    with open(path) as f:
+        return json.load(f)
 
 
 def _is_supported_path(path, info):
@@ -94,7 +106,7 @@ class Recorder(object):
             self._out.flush()
 
 
-def _make_handler(recorder, info, before_request):
+def _make_handler(recorder, info, before_request, flag_config):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -153,6 +165,9 @@ def _make_handler(recorder, info, before_request):
             elif path in TRACE_PATHS:
                 status = 200
                 payload = {"rate_by_service": {"service:,env:": 1}}
+            elif path == FLAG_CONFIG_ENDPOINT:
+                status = 200
+                payload = flag_config
             else:
                 status = 200
                 payload = {}
@@ -172,8 +187,15 @@ def _make_handler(recorder, info, before_request):
     return Handler
 
 
-def serve_http(port, recorder, info, host="127.0.0.1", before_request=lambda: None):
-    handler = _make_handler(recorder, info, before_request)
+def serve_http(
+    port,
+    recorder,
+    info,
+    host="127.0.0.1",
+    before_request=lambda: None,
+    flag_config=None,
+):
+    handler = _make_handler(recorder, info, before_request, flag_config or {})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -215,7 +237,13 @@ def main():
     recorder = Recorder()
     # Listen before registering, so everything is up before the first invocation.
     dogstatsd = DogStatsD(DOGSTATSD_PORT, recorder)
-    serve_http(TRACE_AGENT_PORT, recorder, info, before_request=dogstatsd.drain)
+    serve_http(
+        TRACE_AGENT_PORT,
+        recorder,
+        info,
+        before_request=dogstatsd.drain,
+        flag_config=_load_flag_config(),
+    )
     with _extensions_api(
         "register",
         data=json.dumps({"events": ["INVOKE", "SHUTDOWN"]}).encode(),

@@ -139,11 +139,13 @@ if ! cmp -s ./products/requirements.txt "$product_tests_venv/.requirements.txt";
 fi
 
 function run_product_tests() {
-    local failed=0 parameters_set run_id
+    local failed=0 parameters_set python_version run_id
     for parameters_set in "${PARAMETERS_SETS[@]}"; do
+        python_version=$parameters_set[1]
         run_id=$parameters_set[2]
         echo "Running product tests for runtime $parameters_set"
         INTEGRATION_STAGE=${!run_id} INTEGRATION_RUNTIME_KEY=$parameters_set \
+            INTEGRATION_LAYER="$repo_dir_abs/.layers/datadog_lambda_py-${ARCH}-${!python_version}.zip" \
             "$product_tests_venv/bin/pytest" ./products || failed=1
     done
     return $failed
