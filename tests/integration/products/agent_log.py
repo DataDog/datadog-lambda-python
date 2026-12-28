@@ -9,6 +9,7 @@ tested offline (tests/test_integration_fake_agent.py).
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 from dataclasses import dataclass, field
 from typing import Dict, List
@@ -83,6 +84,20 @@ def parse_records(lines: List[str]) -> List[Record]:
             Record(kind=first["kind"], body=base64.b64decode(body_b64), fields=fields)
         )
     return records
+
+
+def json_body(record: Record):
+    """A request's JSON body, decompressed if it is gzipped."""
+    if record.fields.get("truncated"):
+        raise ValueError(
+            "request to %s was cut off after %d bytes (client closed the "
+            "connection)" % (record.path, len(record.body))
+        )
+    body = record.body
+    encoding = record.fields.get("headers", {}).get("content-encoding") or ""
+    if encoding.lower() == "gzip":
+        body = gzip.decompress(body)
+    return json.loads(body)
 
 
 # Field order of a span in the v0.5 trace format, where strings are indexes
