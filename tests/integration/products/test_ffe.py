@@ -284,8 +284,12 @@ def test_exposure_from_failed_invocation(run):
 def test_no_other_exposures(run):
     # None for flags that don't log exposures, or evaluations that failed
     subjects = {e["subject"]["id"] for e in ffe_events.all_exposures(run.records)}
-    # The logs can hold the end of an earlier run on the same stack.
-    subjects = {s for s in subjects if s.endswith(RUN_ID)}
+    # Earlier runs can leave well-formed test subject IDs in the logs.
+    names = {*CASES, "warm", "error"}
+    for subject in subjects:
+        name, _, run_id = subject.rpartition("-")
+        assert name in names and re.fullmatch(r"[0-9a-f]{32}", run_id), subject
+    subjects = {s for s in subjects if s.endswith("-" + RUN_ID)}
     assert subjects == {_subject(name) for name in EXPOSED + ["warm", "error"]}
 
 
