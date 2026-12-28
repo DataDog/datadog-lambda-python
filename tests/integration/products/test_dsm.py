@@ -351,6 +351,14 @@ def test_pathway_injected_into_produced_message(run):
 def test_produce_without_consume_starts_new_pathway(run):
     response = run.invocations["dynamodb"].response
     produced = _produce_checkpoint(run, "dynamodb")
+    pathway_hash, start_ms, edge_start_ms = dsm_events.decode_pathway(
+        response["injected"][dsm_events.PATHWAY_KEY]
+    )
+    assert pathway_hash == produced.hash
+    before_ms, after_ms = response["sent_between_ms"]
+    assert before_ms <= edge_start_ms <= after_ms
+    [pathway] = produced.pathway_latency
+    [edge] = produced.edge_latency
     earlier = {c.hash for _, c in _consumed(run.records)}
     if (
         produced.parent_hash in earlier
@@ -360,22 +368,20 @@ def test_produce_without_consume_starts_new_pathway(run):
         # nothing resets between invocations. Remove this when it's fixed.
         pytest.xfail("continues the pathway of an earlier invocation's message")
     assert produced.parent_hash == 0
-    [pathway] = produced.pathway_latency
-    [edge] = produced.edge_latency
     assert pathway < SHORT_LATENCY_S
     assert edge < SHORT_LATENCY_S
-    pathway_hash, start_ms, edge_start_ms = dsm_events.decode_pathway(
-        response["injected"][dsm_events.PATHWAY_KEY]
-    )
-    assert pathway_hash == produced.hash
-    before_ms, after_ms = response["sent_between_ms"]
-    assert before_ms <= start_ms <= edge_start_ms <= after_ms
+    assert before_ms <= start_ms <= edge_start_ms
     # In a new sandbox there is no earlier pathway to continue. Lambda can
     # replace a sandbox at any time, which isn't a failure.
     if response["sandbox_id"] not in {
         run.invocations[label].response.get("sandbox_id") for label in CONSUMED
     }:
         pytest.skip("Lambda didn't reuse the sandbox")
+
+
+def test_no_other_produce_checkpoints(run):
+    topics = [_tag(c, "topic") for c in _produced(run.records)]
+    assert sorted(topics) == sorted(PRODUCED.values())
 
 
 # Payload and logs
