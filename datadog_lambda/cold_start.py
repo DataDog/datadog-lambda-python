@@ -9,7 +9,6 @@ logger = logging.getLogger(__name__)
 _cold_start = True
 _proactive_initialization = False
 _lambda_container_initialized = False
-_tracer = None
 
 
 def set_cold_start(init_timestamp_ns):
@@ -20,7 +19,6 @@ def set_cold_start(init_timestamp_ns):
     global _cold_start
     global _lambda_container_initialized
     global _proactive_initialization
-    global _tracer
     if not _lambda_container_initialized:
         now = time.time_ns()
         if (now - init_timestamp_ns) // 1_000_000_000 > 10:
@@ -32,7 +30,6 @@ def set_cold_start(init_timestamp_ns):
         _cold_start = False
         _proactive_initialization = False
     _lambda_container_initialized = True
-    from ddtrace.trace import tracer as _tracer
 
 
 def is_cold_start():
@@ -83,9 +80,7 @@ class ImportNode(object):
         self.start_time_ns = start_time_ns
         self.end_time_ns = end_time_ns
         self.children = []
-        self.context = None
-        if _lambda_container_initialized:
-            self.context = _tracer.context_provider.active()
+        self.during_invocation = _lambda_container_initialized
 
 
 root_nodes: List[ImportNode] = []
@@ -196,8 +191,12 @@ class ColdStartTracer(object):
         if not root_nodes:
             return
         cold_start_span_start_time_ns = root_nodes[0].start_time_ns
+        # Loading ends with the last module imported before the invocation, not
+        # with those imported lazily during it: a sandbox initialized ahead of the
+        # first request can stay idle for minutes in between.
+        load_nodes = [node for node in root_nodes if not node.during_invocation]
         cold_start_span_end_time_ns = min(
-            root_nodes[-1].end_time_ns, self.current_span_start_time_ns
+            (load_nodes or root_nodes)[-1].end_time_ns, self.current_span_start_time_ns
         )
         cold_start_span = self.create_cold_start_span(cold_start_span_start_time_ns)
         while root_nodes:
@@ -206,7 +205,7 @@ class ColdStartTracer(object):
             # span, not the span active at import time: nesting them under a
             # client span (e.g. a DynamoDB call) makes the backend peer service
             # pipeline map that client's host to the import span's service.
-            parent = self.trace_ctx if root_node.context else cold_start_span
+            parent = self.trace_ctx if root_node.during_invocation else cold_start_span
             self.trace_tree(root_node, parent)
         self.finish_span(cold_start_span, cold_start_span_end_time_ns)
 

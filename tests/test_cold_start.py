@@ -277,6 +277,43 @@ class TestColdStartTracer:
         assert self.output_spans == ["node_0", "unittest_cold_start"]
 
 
+@pytest.mark.parametrize("lazy_import", [False, True])
+def test_load_span_excludes_idle_time(monkeypatch, lazy_import):
+    spans = []
+    monkeypatch.setattr(wrapper.tracer, "_on_span_finish", spans.append)
+    second = 1_000_000_000
+    load_start = 1676217209 * second
+    load_end = load_start + second
+    # The sandbox stays idle for a minute before its first invocation
+    function_start = load_end + 60 * second
+
+    monkeypatch.setattr(cold_start, "_lambda_container_initialized", False)
+    nodes = [cold_start.ImportNode("loaded", None, load_start, load_end)]
+    if lazy_import:
+        monkeypatch.setattr(cold_start, "_lambda_container_initialized", True)
+        nodes.append(
+            cold_start.ImportNode(
+                "lazy", None, function_start + second, function_start + 2 * second
+            )
+        )
+
+    function_span = wrapper.tracer.trace("aws.lambda")
+    function_span.start_ns = function_start
+    trace_ctx = wrapper.tracer.current_trace_context()
+    function_span.finish()
+    cold_start.ColdStartTracer(
+        wrapper.tracer, "unittest_cold_start", function_start, trace_ctx, 3
+    ).trace(nodes)
+
+    by_resource = {span.resource: span for span in spans}
+    load_span = by_resource["unittest_cold_start"]
+    assert load_span.start_ns == load_start
+    assert load_span.duration_ns == pytest.approx(second, abs=1000)
+    assert by_resource["loaded"].parent_id == load_span.span_id
+    if lazy_import:
+        assert by_resource["lazy"].parent_id == function_span.span_id
+
+
 def test_lazy_loaded_package_imports(monkeypatch):
     spans = []
 

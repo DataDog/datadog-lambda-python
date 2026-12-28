@@ -420,8 +420,11 @@ def test_tagged_as_proactive_initialization(idle_run):
 
 
 def test_load_span_excludes_idle_time(idle_run):
-    # The load span ends with the last import, before the 11-second sleep.
+    # The load span ends with the last import before the 11-second sleep, not with
+    # the one during the invocation.
     function = _lambda_span(idle_run, "idle")
+    lazy = _import_span(idle_run, MODULES + "lazy_cold")
+    assert lazy["parent_id"] == function["span_id"]
     assert function["start"] - _end(_load_span(idle_run)) >= 10_000 * MS
 
 
