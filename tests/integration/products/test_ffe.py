@@ -7,20 +7,21 @@ fake_agent/flag_config.json. ffe.py sets the Datadog OpenFeature provider when
 it loads, and evaluates the flags each event asks for. The tests check the
 results, and the exposures and evaluation counts sent through the extension.
 
-As for Data Streams Monitoring, the wrapper doesn't flush these events at the
-end of an invocation: ddtrace's background threads send exposures every second
-and evaluation counts every 10 seconds, when the sandbox isn't frozen. Each
-invocation runs for longer than the interval of the events it is checked for,
-and they must reach the extension before the next invocation. These tests don't
-check that the events of a shorter invocation arrive.
+The wrapper doesn't flush these events at the end of an invocation: ddtrace's
+background threads send exposures every second and evaluation counts every 10
+seconds, when the sandbox isn't frozen. Each invocation runs for longer than
+the interval of the events it is checked for, and they must reach the extension
+before the next invocation. These tests don't check that the events of a
+shorter invocation arrive.
 
 On Python 3.8 and 3.9 the tests are skipped: they get ddtrace 3.x, which loads
 flags only through Remote Configuration, which the library turns off."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import hashlib
-from typing import Any, Dict, NamedTuple, Optional
+from typing import Any, Dict, Optional
 
 import pytest
 
@@ -40,7 +41,8 @@ EXPOSURES_WAIT_S = 3
 COUNTS_WAIT_S = 12
 
 
-class Case(NamedTuple):
+@dataclass(frozen=True)
+class Case:
     """An evaluation of a flag in fake_agent/flag_config.json, and its result."""
 
     flag: str
@@ -51,7 +53,7 @@ class Case(NamedTuple):
     allocation: Optional[str]
     reason: str = "STATIC"
     error_code: Optional[str] = None
-    attributes: Dict[str, str] = {}
+    attributes: Dict[str, str] = field(default_factory=dict)
     exposed: bool = True
 
 
@@ -304,7 +306,9 @@ def test_evaluations_counted(run, name):
     "path", [ffe_events.EXPOSURES_PATH, ffe_events.EVALUATIONS_PATH]
 )
 def test_events_sent_through_evp_proxy(run, path):
-    for request in ffe_events.requests_to(run.records, path):
+    requests = ffe_events.requests_to(run.records, path)
+    assert requests
+    for request in requests:
         subdomain = request.fields["headers"][ffe_events.EVP_SUBDOMAIN_HEADER]
         assert subdomain == "event-platform-intake"
         context = agent_log.json_body(request)["context"]
