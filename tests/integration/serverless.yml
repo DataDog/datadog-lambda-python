@@ -140,7 +140,7 @@ functions:
 
   # ffe: feature flags, loaded through the extension, and the exposures and
   # evaluation counts ddtrace's background threads send through it. Not invoked
-  # on Python 3.8 and 3.9 (see products/test_ffe.py).
+  # with older versions of ddtrace (see products/test_ffe.py).
   ffe_python:
     name: integration-tests-python-${sls:stage}-ffe_${env:RUNTIME}
     handler: ffe.handle

@@ -14,13 +14,15 @@ the interval of the events it is checked for, and they must reach the extension
 before the next invocation. These tests don't check that the events of a
 shorter invocation arrive.
 
-On Python 3.8 and 3.9 the tests are skipped: they get ddtrace 3.x, which loads
-flags only through Remote Configuration, which the library turns off."""
+The tests are skipped with ddtrace older than MIN_DDTRACE_VERSION, which
+includes Python 3.8 and 3.9: they get ddtrace 3.x."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+import re
+import uuid
 from typing import Any, Dict, Optional
 
 import pytest
@@ -33,7 +35,10 @@ FUNCTION_KEY = "ffe"
 SERVICE = "integration-tests-python"
 ENV = "integration-tests"
 FAILURE_MESSAGE = "integration-ffe-failure"  # Raised by ffe.py
-UNSUPPORTED_RUNTIMES = ("python38", "python39")
+# Before 4.14, ddtrace loads flags only through Remote Configuration, which the
+# library turns off. Before 4.16, it doesn't hash the subjects of evaluation
+# counts.
+MIN_DDTRACE_VERSION = (4, 16)
 
 # How long invocations run. Longer than the 1 second between exposure flushes,
 # and the 10 seconds between evaluation count flushes.
@@ -125,13 +130,22 @@ EXPOSED = [name for name, case in CASES.items() if case.exposed]
 REPEATS = 2
 
 
-def _evaluation(name, subject):
+# ddtrace sends each exposure once per sandbox, so the subjects must be new when
+# the tests run again on the same stack.
+RUN_ID = uuid.uuid4().hex
+
+
+def _subject(name):
+    return "%s-%s" % (name, RUN_ID)
+
+
+def _evaluation(name, subject_name):
     case = CASES[name]
     return {
         "flag": case.flag,
         "type": case.type,
         "default": case.default,
-        "subject": subject,
+        "subject": _subject(subject_name),
         "attributes": case.attributes,
     }
 
@@ -155,22 +169,24 @@ EVENTS = {
 }
 
 
-def _exposures_of(records, subject):
+def _exposures_of(records, subject_name):
     return [
-        e for e in ffe_events.all_exposures(records) if e["subject"]["id"] == subject
+        e
+        for e in ffe_events.all_exposures(records)
+        if e["subject"]["id"] == _subject(subject_name)
     ]
 
 
-def _hashed(subject):
+def _hashed(subject_name):
     """How evaluation counts identify a subject"""
-    return "sha256_" + hashlib.sha256(subject.encode()).hexdigest()
+    return "sha256_" + hashlib.sha256(_subject(subject_name).encode()).hexdigest()
 
 
-def _counts_of(records, subject):
+def _counts_of(records, subject_name):
     return [
         e
         for e in ffe_events.all_evaluation_counts(records)
-        if e.get("targeting_key") == _hashed(subject)
+        if e.get("targeting_key") == _hashed(subject_name)
     ]
 
 
@@ -187,8 +203,9 @@ def _warm_delivered(records):
 
 @pytest.fixture(scope="module")
 def run(settings):
-    if settings.runtime_key in UNSUPPORTED_RUNTIMES:
-        pytest.skip("ddtrace 3.x can't load feature flags in Lambda")
+    version = settings.ddtrace_version()
+    if version < MIN_DDTRACE_VERSION:
+        pytest.skip("needs ddtrace %d.%d, not %d.%d" % (MIN_DDTRACE_VERSION + version))
 
     def ready(records, invocations):
         return (
@@ -222,6 +239,7 @@ def test_flags_loaded_through_extension(run):
 def test_evaluation_result(run, name):
     case = CASES[name]
     results = run.invocations["cold"].response["results"]
+    assert len(results) == len(CASES) * REPEATS
     index = list(CASES).index(name)
     # The repeated evaluation has the same result.
     for result in results[index :: len(CASES)]:
@@ -236,16 +254,16 @@ def test_evaluation_result(run, name):
 # Exposures
 
 
-def _assert_exposed_once(run, name, subject):
+def _assert_exposed_once(run, name, subject_name):
     case = CASES[name]
-    [exposure] = _exposures_of(run.records, subject)
+    [exposure] = _exposures_of(run.records, subject_name)
     # Decoded anew by each call, so changing it doesn't affect other tests
     assert exposure.pop("timestamp") > 0
     assert exposure == {
         "flag": {"key": case.flag},
         "variant": {"key": case.variant},
         "allocation": {"key": case.allocation},
-        "subject": {"id": subject, "attributes": case.attributes},
+        "subject": {"id": _subject(subject_name), "attributes": case.attributes},
     }
 
 
@@ -266,7 +284,9 @@ def test_exposure_from_failed_invocation(run):
 def test_no_other_exposures(run):
     # None for flags that don't log exposures, or evaluations that failed
     subjects = {e["subject"]["id"] for e in ffe_events.all_exposures(run.records)}
-    assert subjects == set(EXPOSED) | {"warm", "error"}
+    # The logs can hold the end of an earlier run on the same stack.
+    subjects = {s for s in subjects if s.endswith(RUN_ID)}
+    assert subjects == {_subject(name) for name in EXPOSED + ["warm", "error"]}
 
 
 # Evaluation counts
@@ -277,7 +297,6 @@ def test_evaluations_counted(run, name):
     case = CASES[name]
     counts = _counts_of(run.records, name)
     assert sum(e["evaluation_count"] for e in counts) == REPEATS
-    # The subject's attributes aren't sent, and its ID only as a hash.
     expected = {"flag": {"key": case.flag}, "targeting_key": _hashed(name)}
     if case.error_code:
         expected["runtime_default_used"] = True
@@ -297,6 +316,13 @@ def test_evaluations_counted(run, name):
             k: v for k, v in count.items() if k not in times and k != "evaluation_count"
         }
         assert rest == expected
+
+
+def test_evaluation_counts_leave_out_subject_data(run):
+    # Every count, including any the other tests don't look for
+    for count in ffe_events.all_evaluation_counts(run.records):
+        assert re.fullmatch("sha256_[0-9a-f]{64}", count["targeting_key"])
+        assert "context" not in count  # The subject's attributes
 
 
 # Transport and logs

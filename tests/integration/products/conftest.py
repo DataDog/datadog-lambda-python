@@ -8,16 +8,20 @@ Environment:
   INTEGRATION_STAGE        serverless stage (the run ID) of the deployed stack
   INTEGRATION_RUNTIME_KEY  runtime key used in function names, e.g. python313
   INTEGRATION_REGION       default eu-west-1
+  INTEGRATION_LAYER        path of the deployed layer's zip file, for the tests
+                           that depend on the version of ddtrace in it
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Collection, Dict, List, Mapping, Optional
+from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
@@ -53,6 +57,25 @@ class Settings:
             key,
             self.runtime_key,
         )
+
+    def ddtrace_version(self) -> Tuple[int, int]:
+        """The major and minor version of ddtrace in the deployed layer. It isn't
+        always the newest: dd-trace-py's CI runs these tests with its own builds,
+        including those of older release branches."""
+        with zipfile.ZipFile(os.environ["INTEGRATION_LAYER"]) as layer:
+            [version] = {
+                match.groups()
+                for name in layer.namelist()
+                # dd-trace-py's builds for Lambda are named ddtrace_serverless.
+                for match in [
+                    re.search(
+                        r"/ddtrace(?:_serverless)?-(\d+)\.(\d+)[^/]*\.dist-info/", name
+                    )
+                ]
+                if match
+            }
+        major, minor = version
+        return int(major), int(minor)
 
 
 @pytest.fixture(scope="session")
