@@ -139,14 +139,19 @@ def cold_and_warm_runs(settings):
     }
     cold_records = []
 
-    def loaded(records):
-        # The load span finishes last, so the import spans come with it or
-        # before it.
+    def cold_spans_arrived(records):
+        # The aws.lambda and load spans are sent in separate requests, which may
+        # not show up in the logs in order. The import spans come with the load
+        # span.
         cold_records[:] = records
-        return _loaded(records)
+        return {LOAD, "aws.lambda"} <= {s["name"] for s in _all_spans(records)}
 
     full = run_function(
-        settings, "cold-start", events, _ready, wait_after={"cold": loaded}
+        settings,
+        "cold-start",
+        events,
+        _ready,
+        wait_after={"cold": cold_spans_arrived},
     )
     return replace(full, records=cold_records), full
 
@@ -174,8 +179,16 @@ def defaults_run(settings):
 
 @pytest.fixture(scope="module")
 def idle_run(settings):
+    def ready(records, invocations):
+        # There are enough import spans to send in several requests, which may not
+        # show up in the logs in order: also wait for the one a test looks for.
+        return _ready(records, invocations) and any(
+            s["name"] == IMPORT and s["resource"] == "cold_start_modules"
+            for s in _all_spans(records)
+        )
+
     events = {"idle": {"modules": [DEFAULT_SKIPPED_MODULE]}}
-    return run_function(settings, "cold-start-idle", events, _ready)
+    return run_function(settings, "cold-start-idle", events, ready)
 
 
 def _load_failure_spans(records):
