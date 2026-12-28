@@ -134,6 +134,13 @@ def test_custom_metric_sent_to_dogstatsd(run, event_name, metric_name):
     assert any(t.startswith("dd_lambda_layer:datadog-python") for t in point.tags)
 
 
+def test_no_cold_start_spans_when_disabled(run):
+    # serverless.yml sets DD_COLD_START_TRACING to false for every function but
+    # those test_cold_start.py checks.
+    names = {s["name"] for t in agent_log.all_traces(run.records) for s in t}
+    assert not names & {"aws.lambda.load", "aws.lambda.import"}
+
+
 def test_enhanced_metrics_left_to_extension(run):
     # The extension emits the enhanced invocation metric itself; the library
     # sending it as well would double count.

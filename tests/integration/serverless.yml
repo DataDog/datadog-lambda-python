@@ -151,3 +151,57 @@ functions:
       # Leave uploading the snapshots to the wrapper, which uploads them at the
       # end of each invocation, by delaying the library's periodic upload.
       DD_DYNAMIC_INSTRUMENTATION_UPLOAD_INTERVAL_SECONDS: 300
+
+  # cold-start: cold start tracing, with the handler the Datadog installation
+  # tools configure, and its settings changed from their defaults
+  cold-start_python:
+    name: integration-tests-python-${sls:stage}-cold-start_${env:RUNTIME}
+    handler: datadog_lambda.handler.handler
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_LAMBDA_HANDLER: cold_start.handle
+      DD_COLD_START_TRACING: true
+      # Modules in cold_start_modules/ take about 10 or at least 100 ms to
+      # import.
+      DD_MIN_COLD_START_DURATION: 50
+      DD_COLD_START_TRACE_SKIP_LIB: cold_start_modules.skipped
+
+  # cold-start-defaults: cold start tracing with its default settings, the
+  # wrapper applied as a decorator, and a handler that raises
+  cold-start-defaults_python:
+    name: integration-tests-python-${sls:stage}-cold-start-defaults_${env:RUNTIME}
+    handler: cold_start_defaults.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_COLD_START_TRACING: true
+
+  # cold-start-idle: first invoked more than 10 seconds after the library
+  # loaded, which it takes for a proactive initialization, and tracing every
+  # import but those skipped by default. On Lambda the sleep also exceeds the
+  # 10-second init phase, so Lambda initializes the function again, within the
+  # invocation and its timeout.
+  cold-start-idle_python:
+    name: integration-tests-python-${sls:stage}-cold-start-idle_${env:RUNTIME}
+    handler: cold_start_idle.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    timeout: 45
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_COLD_START_TRACING: true
+      DD_MIN_COLD_START_DURATION: 0
+
+  # cold-start-fails: the function's module raises when imported
+  cold-start-fails_python:
+    name: integration-tests-python-${sls:stage}-cold-start-fails_${env:RUNTIME}
+    handler: datadog_lambda.handler.handler
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_LAMBDA_HANDLER: cold_start_fails.handle
+      DD_COLD_START_TRACING: true
