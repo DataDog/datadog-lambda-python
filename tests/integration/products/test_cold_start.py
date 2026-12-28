@@ -18,13 +18,16 @@ The modules they import (cold_start_modules/) sleep for a fixed time, so which
 ones are slow enough to get a span doesn't depend on how fast Lambda is.
 
 The first invocation's spans must arrive before the next invocation, so they
-aren't only sent when Lambda thaws the sandbox again.
+aren't only sent when Lambda thaws the sandbox again: the tests of the first
+invocation only see what arrived by then.
 
 These tests need new sandboxes, so they fail when rerun against functions that
 are still warm. CI deploys fresh functions each run. test_extension_baseline.py
 checks that no spans are sent with DD_COLD_START_TRACING=false."""
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 import pytest
 
@@ -127,14 +130,35 @@ def _ready(records, invocations):
 
 
 @pytest.fixture(scope="module")
-def run(settings):
+def cold_and_warm_runs(settings):
+    """The cold-start function's run with only the records that arrived before
+    the second invocation, and with all of them."""
     events = {
         "cold": _upstream_event(),
         "warm": {"lazy_import": MODULES + "lazy_warm"},
     }
-    return run_function(
-        settings, "cold-start", events, _ready, wait_after={"cold": _loaded}
+    cold_records = []
+
+    def loaded(records):
+        # The load span finishes last, so the import spans come with it or
+        # before it.
+        cold_records[:] = records
+        return _loaded(records)
+
+    full = run_function(
+        settings, "cold-start", events, _ready, wait_after={"cold": loaded}
     )
+    return replace(full, records=cold_records), full
+
+
+@pytest.fixture(scope="module")
+def run(cold_and_warm_runs):
+    return cold_and_warm_runs[0]
+
+
+@pytest.fixture(scope="module")
+def full_run(cold_and_warm_runs):
+    return cold_and_warm_runs[1]
 
 
 @pytest.fixture(scope="module")
@@ -291,7 +315,8 @@ def test_handled_import_failure_traced(run):
 
 
 def test_configured_min_duration(run):
-    assert MODULES + "quick" not in {s["resource"] for s in _import_spans(run)}
+    # If the setting were ignored, quick, which takes 10 ms, would get a span.
+    # It may still get one if Lambda is slow enough for it to take 50 ms.
     for span in _import_spans(run):
         assert span["duration"] >= CONFIGURED_MIN_DURATION_MS * MS - 1000, span
 
@@ -342,16 +367,16 @@ def test_cold_start_spans_keep_upstream_sampling_priority(run):
         assert priorities == {USER_KEEP}
 
 
-def test_no_cold_start_spans_on_warm_invocation(run):
-    warm = _lambda_span(run, "warm")
+def test_no_cold_start_spans_on_warm_invocation(full_run):
+    warm = _lambda_span(full_run, "warm")
     if (
         warm["meta"].get("cold_start") == "true"
         or warm["meta"].get("proactive_initialization") == "true"
     ):
         pytest.skip("Lambda ran the second invocation in a new sandbox")
-    assert MODULES + "lazy_warm" not in {s["resource"] for s in _import_spans(run)}
+    assert MODULES + "lazy_warm" not in {s["resource"] for s in _import_spans(full_run)}
     assert warm["trace_id"] not in {
-        s["trace_id"] for s in _cold_start_spans(run.records)
+        s["trace_id"] for s in _cold_start_spans(full_run.records)
     }
 
 
