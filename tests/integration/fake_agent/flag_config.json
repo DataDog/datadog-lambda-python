@@ -1,0 +1,132 @@
+{
+  "data": {
+    "id": "1",
+    "type": "universal-flag-configuration",
+    "attributes": {
+      "format": "SERVER",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "environment": { "name": "integration-tests" },
+      "flags": {
+        "boolean-flag": {
+          "key": "boolean-flag",
+          "enabled": true,
+          "variationType": "BOOLEAN",
+          "variations": {
+            "on": { "key": "on", "value": true },
+            "off": { "key": "off", "value": false }
+          },
+          "allocations": [
+            {
+              "key": "boolean-allocation",
+              "splits": [{ "variationKey": "on", "shards": [] }],
+              "doLog": true
+            }
+          ]
+        },
+        "string-flag": {
+          "key": "string-flag",
+          "enabled": true,
+          "variationType": "STRING",
+          "variations": {
+            "blue": { "key": "blue", "value": "#0000ff" }
+          },
+          "allocations": [
+            {
+              "key": "string-allocation",
+              "splits": [{ "variationKey": "blue", "shards": [] }],
+              "doLog": true
+            }
+          ]
+        },
+        "integer-flag": {
+          "key": "integer-flag",
+          "enabled": true,
+          "variationType": "INTEGER",
+          "variations": {
+            "large": { "key": "large", "value": 100 }
+          },
+          "allocations": [
+            {
+              "key": "integer-allocation",
+              "splits": [{ "variationKey": "large", "shards": [] }],
+              "doLog": true
+            }
+          ]
+        },
+        "float-flag": {
+          "key": "float-flag",
+          "enabled": true,
+          "variationType": "NUMERIC",
+          "variations": {
+            "half": { "key": "half", "value": 0.5 }
+          },
+          "allocations": [
+            {
+              "key": "float-allocation",
+              "splits": [{ "variationKey": "half", "shards": [] }],
+              "doLog": true
+            }
+          ]
+        },
+        "object-flag": {
+          "key": "object-flag",
+          "enabled": true,
+          "variationType": "JSON",
+          "variations": {
+            "settings": { "key": "settings", "value": { "retries": 3 } }
+          },
+          "allocations": [
+            {
+              "key": "object-allocation",
+              "splits": [{ "variationKey": "settings", "shards": [] }],
+              "doLog": true
+            }
+          ]
+        },
+        "targeted-flag": {
+          "key": "targeted-flag",
+          "enabled": true,
+          "variationType": "STRING",
+          "variations": {
+            "treatment": { "key": "treatment", "value": "new" },
+            "control": { "key": "control", "value": "old" }
+          },
+          "allocations": [
+            {
+              "key": "beta-users",
+              "rules": [
+                {
+                  "conditions": [
+                    { "attribute": "plan", "operator": "ONE_OF", "value": ["beta"] }
+                  ]
+                }
+              ],
+              "splits": [{ "variationKey": "treatment", "shards": [] }],
+              "doLog": true
+            },
+            {
+              "key": "everyone-else",
+              "splits": [{ "variationKey": "control", "shards": [] }],
+              "doLog": true
+            }
+          ]
+        },
+        "unlogged-flag": {
+          "key": "unlogged-flag",
+          "enabled": true,
+          "variationType": "STRING",
+          "variations": {
+            "quiet": { "key": "quiet", "value": "quiet" }
+          },
+          "allocations": [
+            {
+              "key": "unlogged-allocation",
+              "splits": [{ "variationKey": "quiet", "shards": [] }],
+              "doLog": false
+            }
+          ]
+        }
+      }
+    }
+  }
+}

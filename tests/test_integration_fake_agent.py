@@ -50,9 +50,9 @@ def start_agent():
     its port and the stream it records to."""
     servers = []
 
-    def start(info=INFO):
+    def start(info=INFO, **kwargs):
         out = io.StringIO()
-        server = fake_agent.serve_http(0, fake_agent.Recorder(out=out), info)
+        server = fake_agent.serve_http(0, fake_agent.Recorder(out=out), info, **kwargs)
         servers.append(server)
         return server.server_address[1], out
 
@@ -160,6 +160,18 @@ def test_load_info_fails_without_the_file(tmp_path):
     # No made-up fallback, which could hide endpoints the extension dropped.
     with pytest.raises(RuntimeError, match="run_integration_tests.sh"):
         fake_agent._load_info(str(tmp_path / "missing.json"))
+
+
+def test_flag_config_served_if_the_extension_does(start_agent):
+    path = fake_agent.FLAG_CONFIG_ENDPOINT
+    flag_config = fake_agent._load_flag_config()
+    info = dict(INFO, endpoints=INFO["endpoints"] + [path])
+    port, _ = start_agent(info, flag_config=flag_config)
+    assert _request(port, "GET", path + "?a=b") == (200, flag_config)
+
+    port, _ = start_agent(flag_config=flag_config)
+    status, _ = _request(port, "GET", path)
+    assert status == 404
 
 
 def test_unsupported_endpoint_returns_404(agent):

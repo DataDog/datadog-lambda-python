@@ -10,8 +10,6 @@ version. Evaluation metrics go through the EVP proxy in both.
 
 from __future__ import annotations
 
-import gzip
-import json
 from dataclasses import dataclass
 from typing import Dict, List
 
@@ -36,19 +34,6 @@ class Span:
     meta: Dict
     metrics: Dict
     tags: Dict[str, str]
-
-
-def _json_body(record: agent_log.Record):
-    if record.fields.get("truncated"):
-        raise ValueError(
-            "request to %s was cut off after %d bytes (client closed the "
-            "connection)" % (record.path, len(record.body))
-        )
-    body = record.body
-    encoding = record.fields.get("headers", {}).get("content-encoding") or ""
-    if encoding.lower() == "gzip":
-        body = gzip.decompress(body)
-    return json.loads(body)
 
 
 def _tags(tags) -> Dict[str, str]:
@@ -83,7 +68,7 @@ def eval_metric_requests(records: List[agent_log.Record]) -> List[agent_log.Reco
 def all_spans(records: List[agent_log.Record]) -> List[Span]:
     spans = []
     for request in span_requests(records):
-        for payload in _json_body(request):
+        for payload in agent_log.json_body(request):
             for event in payload["spans"]:
                 spans.append(_span(event, str(event["span_id"])))
     for trace in agent_log.all_traces(records):
@@ -98,5 +83,5 @@ def all_evaluations(records: List[agent_log.Record]) -> List[Dict]:
     return [
         metric
         for request in eval_metric_requests(records)
-        for metric in _json_body(request)["data"]["attributes"]["metrics"]
+        for metric in agent_log.json_body(request)["data"]["attributes"]["metrics"]
     ]

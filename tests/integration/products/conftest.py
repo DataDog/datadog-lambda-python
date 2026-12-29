@@ -8,16 +8,20 @@ Environment:
   INTEGRATION_STAGE        serverless stage (the run ID) of the deployed stack
   INTEGRATION_RUNTIME_KEY  runtime key used in function names, e.g. python313
   INTEGRATION_REGION       default eu-west-1
+  INTEGRATION_LAYER        path of the deployed layer's zip file, for the tests
+                           that depend on the build of ddtrace in it
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
@@ -53,6 +57,27 @@ class Settings:
             key,
             self.runtime_key,
         )
+
+    def ddtrace_build(self) -> Tuple[str, Tuple[int, int]]:
+        """The name, and major and minor version, of the ddtrace package in the
+        deployed layer. The name is "ddtrace", or "ddtrace_serverless" for
+        dd-trace-py's builds for Lambda, which leave out some products. The layer
+        can be built with one of those, or with an older version
+        (scripts/build_layers.sh)."""
+        with zipfile.ZipFile(os.environ["INTEGRATION_LAYER"]) as layer:
+            [build] = {
+                match.groups()
+                for name in layer.namelist()
+                for match in [
+                    re.search(
+                        r"/(ddtrace(?:_serverless)?)-(\d+)\.(\d+)[^/]*\.dist-info/",
+                        name,
+                    )
+                ]
+                if match
+            }
+        name, major, minor = build
+        return name, (int(major), int(minor))
 
 
 @pytest.fixture(scope="session")
@@ -96,6 +121,7 @@ def run_function(
     ready: Callable[[List[agent_log.Record], Dict[str, aws.Invocation]], bool],
     expected_errors: Optional[Mapping[str, str]] = None,
     wait_after: Optional[Mapping[str, Callable[[List[agent_log.Record]], bool]]] = None,
+    missing: Optional[Callable[[List[agent_log.Record]], Any]] = None,
 ) -> FunctionRun:
     """Invoke a fake agent function once per event (by label), then wait until
     its logs hold a REPORT line for every invocation and
@@ -104,7 +130,8 @@ def run_function(
     maps them to. After invoking an event
     labelled in wait_after, wait until `wait_after[label](records)` is true
     before invoking the next: what it checks for must arrive before Lambda
-    freezes the sandbox."""
+    freezes the sandbox. If `ready` never becomes true, the failure message
+    includes `missing(records)`: what hasn't arrived."""
     expected_errors = expected_errors or {}
     wait_after = wait_after or {}
     unknown = (set(expected_errors) | set(wait_after)) - set(events)
@@ -166,13 +193,14 @@ def run_function(
     if not aws.poll(check, LOGS_TIMEOUT_S):
         pytest.fail(
             "Timed out after %ss waiting for %s "
-            "(log_lines=%d, reported=%s, fake agent records seen=%r)"
+            "(log_lines=%d, reported=%s, fake agent records seen=%r%s)"
             % (
                 LOGS_TIMEOUT_S,
                 function_name,
                 len(state["lines"]),
                 state["reported"],
                 _seen(state["records"]),
+                ", missing=%r" % (missing(state["records"]),) if missing else "",
             )
         )
     return FunctionRun(

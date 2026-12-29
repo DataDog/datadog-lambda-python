@@ -139,14 +139,19 @@ def cold_and_warm_runs(settings):
     }
     cold_records = []
 
-    def loaded(records):
-        # The load span finishes last, so the import spans come with it or
-        # before it.
+    def cold_spans_arrived(records):
+        # The aws.lambda and load spans are sent in separate requests, which may
+        # not show up in the logs in order. The import spans come with the load
+        # span.
         cold_records[:] = records
-        return _loaded(records)
+        return {LOAD, "aws.lambda"} <= {s["name"] for s in _all_spans(records)}
 
     full = run_function(
-        settings, "cold-start", events, _ready, wait_after={"cold": loaded}
+        settings,
+        "cold-start",
+        events,
+        _ready,
+        wait_after={"cold": cold_spans_arrived},
     )
     return replace(full, records=cold_records), full
 
@@ -174,8 +179,20 @@ def defaults_run(settings):
 
 @pytest.fixture(scope="module")
 def idle_run(settings):
+    def ready(records, invocations):
+        # There are enough import spans to send in several requests, which may not
+        # show up in the logs in order: also wait for the one a test looks for,
+        # and for every import span's parent.
+        spans = _all_spans(records)
+        imports = [s for s in spans if s["name"] == IMPORT]
+        return (
+            _ready(records, invocations)
+            and any(s["resource"] == "cold_start_modules" for s in imports)
+            and {s["parent_id"] for s in imports} <= {s["span_id"] for s in spans}
+        )
+
     events = {"idle": {"modules": [DEFAULT_SKIPPED_MODULE]}}
-    return run_function(settings, "cold-start-idle", events, _ready)
+    return run_function(settings, "cold-start-idle", events, ready)
 
 
 def _load_failure_spans(records):
@@ -368,12 +385,12 @@ def test_cold_start_spans_keep_upstream_sampling_priority(run):
 
 
 def test_no_cold_start_spans_on_warm_invocation(full_run):
-    warm = _lambda_span(full_run, "warm")
-    if (
-        warm["meta"].get("cold_start") == "true"
-        or warm["meta"].get("proactive_initialization") == "true"
-    ):
+    # Not told from the warm span's tags: the library also decides from the state
+    # behind them whether to send cold start spans.
+    sandbox_ids = {inv.response["sandbox_id"] for inv in full_run.invocations.values()}
+    if len(sandbox_ids) > 1:
         pytest.skip("Lambda ran the second invocation in a new sandbox")
+    warm = _lambda_span(full_run, "warm")
     assert MODULES + "lazy_warm" not in {s["resource"] for s in _import_spans(full_run)}
     assert warm["trace_id"] not in {
         s["trace_id"] for s in _cold_start_spans(full_run.records)

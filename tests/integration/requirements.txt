@@ -3,3 +3,4 @@ charset-normalizer==3.4.1
 idna==3.10
 requests==2.32.4; python_version < "3.10"
 requests==2.33.1; python_version >= "3.10"
+openfeature-sdk==0.11.0; python_version >= "3.10"
