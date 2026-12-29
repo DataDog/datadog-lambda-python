@@ -127,7 +127,7 @@ _test_config_from_environ = (
     *_test_as_list(
         "DD_COLD_START_TRACE_SKIP_LIB",
         "cold_start_trace_skip_lib",
-        default="ddtrace.internal.compat,ddtrace.filters",
+        default="ddtrace.internal.compat",
     ),
     ("DD_SERVICE", "service", None, None),
     ("DD_SERVICE", "service", "", ""),

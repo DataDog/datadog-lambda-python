@@ -46,8 +46,7 @@ MS = 1_000_000  # in nanoseconds
 # Set in serverless.yml
 CONFIGURED_MIN_DURATION_MS = 50
 DEFAULT_MIN_DURATION_MS = 3
-# The default DD_COLD_START_TRACE_SKIP_LIB also lists ddtrace.filters, which
-# current ddtrace versions don't have.
+# The default DD_COLD_START_TRACE_SKIP_LIB
 DEFAULT_SKIPPED_MODULE = "ddtrace.internal.compat"
 LOAD_FAILURE = "integration-load-failure"
 

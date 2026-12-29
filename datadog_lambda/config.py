@@ -57,7 +57,7 @@ class Config:
     min_cold_start_trace_duration = _get_env("DD_MIN_COLD_START_DURATION", 3, int)
     cold_start_trace_skip_lib = _get_env(
         "DD_COLD_START_TRACE_SKIP_LIB",
-        "ddtrace.internal.compat,ddtrace.filters",
+        "ddtrace.internal.compat",
         as_list,
     )
 
