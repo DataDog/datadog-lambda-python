@@ -22,11 +22,13 @@ logger = logging.getLogger(__name__)
 def _to_single_value_headers(headers: Dict[str, List[str]]) -> Dict[str, str]:
     """
     Convert multi-value headers to single-value headers.
-    If a header has multiple values, join them with commas.
+    If a header has multiple values, join them with commas, or with semicolons
+    for the Cookie header (RFC 9113, section 8.2.3).
     """
     single_value_headers = {}
     for key, values in headers.items():
-        single_value_headers[key] = ", ".join(values)
+        separator = "; " if key.lower() == "cookie" else ", "
+        single_value_headers[key] = separator.join(values)
     return single_value_headers
 
 

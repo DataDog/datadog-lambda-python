@@ -452,3 +452,26 @@ def test_asm_start_request_websocket_connect_with_query_string(mock_core):
 
     assert raw_uri == "?token=abc123&foo=bar"
     assert parsed_query == {"token": ["abc123"], "foo": ["bar"]}
+
+
+@patch("datadog_lambda.asm.core")
+def test_asm_start_request_joins_multiple_cookie_headers(mock_core):
+    ctx = get_mock_context()
+
+    with open(
+        event_samples + "application-load-balancer-multivalue-headers.json", "r"
+    ) as f:
+        event = json.load(f)
+
+    event["multiValueHeaders"]["cookie"] = ["name1=value1", "name2=value2"]
+    event["multiValueHeaders"]["x-custom"] = ["a", "b"]
+
+    event_source = parse_event_source(event)
+    trigger_tags = extract_trigger_tags(event, ctx)
+
+    asm_start_request(MagicMock(), event, event_source, trigger_tags)
+
+    mock_core.dispatch.assert_called_once()
+    request_headers = mock_core.dispatch.call_args[0][1][1]
+    assert request_headers["cookie"] == "name1=value1; name2=value2"
+    assert request_headers["x-custom"] == "a, b"
