@@ -32,6 +32,19 @@ def _to_single_value_headers(headers: Dict[str, List[str]]) -> Dict[str, str]:
     return single_value_headers
 
 
+def _get_payload_v2_headers(event: Dict[str, Any]) -> Dict[str, str]:
+    """
+    Get the request headers of a payload format 2.0 event, including its cookies.
+    This format moves cookies from the headers to a list. Return a copy, since
+    the event is also passed to the customer's handler.
+    """
+    headers = dict(event.get("headers") or {})
+    cookies = event.get("cookies")
+    if cookies:
+        headers["cookie"] = "; ".join(cookies)
+    return headers
+
+
 def _merge_single_and_multi_value_headers(
     single_value_headers: Dict[str, str],
     multi_value_headers: Dict[str, List[str]],
@@ -87,7 +100,7 @@ def asm_start_request(
             parsed_query = event.get("multiValueQueryStringParameters")
 
     elif event_source.event_type == EventTypes.LAMBDA_FUNCTION_URL:
-        request_headers = event.get("headers", {})
+        request_headers = _get_payload_v2_headers(event)
         peer_ip = event.get("requestContext", {}).get("http", {}).get("sourceIp")
         raw_uri = event.get("rawPath")
         parsed_query = event.get("queryStringParameters")
@@ -104,7 +117,7 @@ def asm_start_request(
             parsed_query = event.get("multiValueQueryStringParameters")
 
         elif event_source.subtype == EventSubtypes.HTTP_API:
-            request_headers = event.get("headers", {})
+            request_headers = _get_payload_v2_headers(event)
             peer_ip = request_context.get("http", {}).get("sourceIp")
             raw_uri = event.get("rawPath")
             parsed_query = event.get("queryStringParameters")

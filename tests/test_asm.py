@@ -475,3 +475,28 @@ def test_asm_start_request_joins_multiple_cookie_headers(mock_core):
     request_headers = mock_core.dispatch.call_args[0][1][1]
     assert request_headers["cookie"] == "name1=value1; name2=value2"
     assert request_headers["x-custom"] == "a, b"
+
+
+@pytest.mark.parametrize("event_file", ["http-api.json", "lambda-url.json"])
+@patch("datadog_lambda.asm.core")
+def test_asm_start_request_reads_payload_v2_cookies(mock_core, event_file):
+    ctx = get_mock_context()
+
+    with open(event_samples + event_file, "r") as f:
+        event = json.load(f)
+
+    original_headers = dict(event["headers"])
+    event["cookies"] = ["name1=value1", "name2=value2"]
+
+    event_source = parse_event_source(event)
+    trigger_tags = extract_trigger_tags(event, ctx)
+
+    asm_start_request(MagicMock(), event, event_source, trigger_tags)
+
+    mock_core.dispatch.assert_called_once()
+    request_headers = mock_core.dispatch.call_args[0][1][1]
+    assert request_headers == {
+        **original_headers,
+        "cookie": "name1=value1; name2=value2",
+    }
+    assert event["headers"] == original_headers
