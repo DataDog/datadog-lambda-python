@@ -1,0 +1,236 @@
+"""Traces of invocations that time out, with the Datadog Extension present (here
+the fake agent).
+
+Lambda stops an invocation at the function's timeout, before the wrapper can finish
+its spans. So ddtrace's aws_lambda integration, which the library enables, sets an
+alarm for DD_APM_FLUSH_DEADLINE_MILLISECONDS before the timeout. When it goes off,
+ddtrace tags the trace with an "Impending Timeout" error, finishes the spans and
+sends them. Two functions cover it:
+- timeout: loaded through datadog_lambda.handler, with the default deadline.
+- timeout-deadline: wrapped with the decorator, with a longer deadline, which also
+  leaves time to return between the alarm and the timeout.
+
+Some tests are expected to fail, for behavior ddtrace doesn't have yet. They aren't
+strict, so that fixing it in ddtrace doesn't break its CI or this one: remove the
+marks once they pass (XPASS) with every supported version."""
+
+from __future__ import annotations
+
+import pytest
+
+import agent_log
+from conftest import load_event, run_function
+
+ERROR_TYPE = "Impending Timeout"
+ERROR_MESSAGE = "Datadog detected an Impending Timeout"
+STARTED_METRIC = "integration.timeout.started"
+MS = 1_000_000  # in nanoseconds
+DEFAULT_DEADLINE_MS = 100
+# Set in serverless.yml
+CONFIGURED_DEADLINE_MS = 1000
+# The alarm can't go off early, but for the time between the handler and ddtrace
+# reading the clock.
+EARLY_MARGIN_MS = 50
+
+NESTED_SPANS = {
+    # name -> parent's name
+    "integration.finished": "aws.lambda",
+    "integration.outer": "aws.lambda",
+    "integration.inner": "integration.outer",
+}
+
+TIMEOUT_EVENTS = {
+    "nested": {"scenario": "nested"},
+    "api-gateway": dict(load_event("api-gateway-get"), scenario="nested"),
+    "asyncio": {"scenario": "asyncio"},
+    "thread": {"scenario": "thread"},
+    # Must stay last, to follow a timeout
+    "after-timeout": {"scenario": "fast"},
+}
+TIMED_OUT = {"nested", "api-gateway", "asyncio", "thread"}
+# No trace arrives for these (see test_trace_sent_with_concurrent_spans), so
+# don't wait for one.
+CONCURRENT = {"asyncio", "thread"}
+
+DEADLINE_EVENTS = {
+    # Halfway between the alarm and the timeout
+    "late": {"scenario": "late", "return_with_ms_left": CONFIGURED_DEADLINE_MS // 2},
+    # Must follow "late", to run in the process whose alarm went off
+    "after-late": {"scenario": "fast"},
+    "nested": {"scenario": "nested"},
+}
+
+
+def _find_trace(records, request_id):
+    """The trace holding the request's aws.lambda span, and that span, or None."""
+    for trace in agent_log.all_traces(records):
+        for span in trace:
+            if (
+                span["name"] == "aws.lambda"
+                and span["meta"].get("request_id") == request_id
+            ):
+                return trace, span
+    return None
+
+
+def _trace(run, label):
+    request_id = run.invocations[label].request_id
+    found = _find_trace(run.records, request_id)
+    assert found, "no aws.lambda span for %s (%s)" % (label, request_id)
+    return found
+
+
+def _started_points(records, request_id):
+    return [
+        m
+        for m in agent_log.all_metrics(records)
+        if m.name == STARTED_METRIC and "request_id:" + request_id in m.tags
+    ]
+
+
+def _assert_timeout_error(span):
+    assert span["error"] == 1
+    assert span["meta"].get("error.type") == ERROR_TYPE
+    assert span["meta"].get("error.message") == ERROR_MESSAGE
+
+
+def _assert_no_error(trace):
+    for span in trace:
+        assert span["error"] == 0, span
+        assert "error.type" not in span["meta"], span
+
+
+def _assert_nested_spans(trace):
+    by_id = {s["span_id"]: s for s in trace}
+    parents = {
+        s["name"]: by_id[s["parent_id"]]["name"]
+        for s in trace
+        if s["name"] in NESTED_SPANS
+    }
+    assert parents == NESTED_SPANS
+
+
+def _ms_before_timeout(span):
+    """How long before the timeout the aws.lambda span ended."""
+    timeout_at = int(span["meta"]["integration.timeout_at_ns"])
+    return (timeout_at - span["start"] - span["duration"]) / MS
+
+
+@pytest.fixture(scope="module")
+def run(settings):
+    def ready(records, invocations):
+        return all(
+            _find_trace(records, inv.request_id)
+            for label, inv in invocations.items()
+            if label not in CONCURRENT
+        )
+
+    return run_function(
+        settings, "timeout", TIMEOUT_EVENTS, ready, expected_timeouts=TIMED_OUT
+    )
+
+
+@pytest.fixture(scope="module")
+def deadline_run(settings):
+    def ready(records, invocations):
+        return all(_find_trace(records, inv.request_id) for inv in invocations.values())
+
+    return run_function(
+        settings,
+        "timeout-deadline",
+        DEADLINE_EVENTS,
+        ready,
+        expected_timeouts={"nested"},
+    )
+
+
+def test_error_on_invocation_span(run):
+    _, span = _trace(run, "nested")
+    _assert_timeout_error(span)
+
+
+def test_unfinished_spans_sent(run):
+    trace, _ = _trace(run, "nested")
+    assert len(trace) == len(NESTED_SPANS) + 1, sorted(s["name"] for s in trace)
+    _assert_nested_spans(trace)
+
+
+def test_default_deadline(run):
+    _, span = _trace(run, "nested")
+    assert 0 < _ms_before_timeout(span) <= DEFAULT_DEADLINE_MS + EARLY_MARGIN_MS
+
+
+def test_custom_metric_sent(run):
+    points = _started_points(run.records, run.invocations["nested"].request_id)
+    assert [p.value for p in points] == [1]
+
+
+def test_inferred_span_sent(run):
+    trace, span = _trace(run, "api-gateway")
+    [inferred] = [s for s in trace if s["name"] == "aws.apigateway"]
+    assert span["parent_id"] == inferred["span_id"]
+    _assert_nested_spans(trace)
+    # On either span: see test_error_on_invocation_span_with_inferred_span
+    assert ERROR_TYPE in {s["meta"].get("error.type") for s in (inferred, span)}
+
+
+@pytest.mark.xfail(
+    raises=AssertionError,
+    reason="ddtrace tags the trace's root, which is the inferred span. dd-trace-js "
+    "tags aws.lambda.",
+)
+def test_error_on_invocation_span_with_inferred_span(run):
+    _, span = _trace(run, "api-gateway")
+    _assert_timeout_error(span)
+
+
+@pytest.mark.xfail(
+    raises=AssertionError,
+    reason="ddtrace only finishes the current span and its ancestors, and doesn't "
+    "send the trace while others are open",
+)
+@pytest.mark.parametrize("label", sorted(CONCURRENT))
+def test_trace_sent_with_concurrent_spans(run, label):
+    _, span = _trace(run, label)
+    _assert_timeout_error(span)
+
+
+def test_no_error_after_timeout(run):
+    trace, _ = _trace(run, "after-timeout")
+    _assert_no_error(trace)
+
+
+def test_configured_deadline(deadline_run):
+    trace, span = _trace(deadline_run, "nested")
+    _assert_timeout_error(span)
+    _assert_nested_spans(trace)
+    assert (
+        CONFIGURED_DEADLINE_MS // 2
+        < _ms_before_timeout(span)
+        <= CONFIGURED_DEADLINE_MS + EARLY_MARGIN_MS
+    )
+
+
+def test_error_when_returning_after_deadline(deadline_run):
+    # The trace is sent when the alarm goes off, before ddtrace can know that the
+    # invocation will succeed.
+    assert deadline_run.invocations["late"].response["statusCode"] == 200
+    _, span = _trace(deadline_run, "late")
+    _assert_timeout_error(span)
+
+
+def test_no_error_on_next_invocation(deadline_run):
+    trace, _ = _trace(deadline_run, "after-late")
+    _assert_no_error(trace)
+    late, after = (
+        deadline_run.invocations[label].response["sandbox_id"]
+        for label in ("late", "after-late")
+    )
+    if late != after:
+        pytest.skip("Lambda didn't reuse the sandbox")
+
+
+@pytest.mark.parametrize("fixture", ["run", "deadline_run"])
+def test_no_errors_logged(request, fixture):
+    lines = request.getfixturevalue(fixture).log_lines
+    assert not [line for line in lines if "[ERROR]" in line]

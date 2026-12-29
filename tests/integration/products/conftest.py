@@ -21,7 +21,7 @@ import time
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import AbstractSet, Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
@@ -122,19 +122,23 @@ def run_function(
     expected_errors: Optional[Mapping[str, str]] = None,
     wait_after: Optional[Mapping[str, Callable[[List[agent_log.Record]], bool]]] = None,
     missing: Optional[Callable[[List[agent_log.Record]], Any]] = None,
+    expected_timeouts: AbstractSet[str] = frozenset(),
 ) -> FunctionRun:
     """Invoke a fake agent function once per event (by label), then wait until
     its logs hold a REPORT line for every invocation and
     `ready(records, invocations)` is true. Invocations must succeed, except
     those labelled in expected_errors, which must fail with the error type it
-    maps them to. After invoking an event
+    maps them to, and in expected_timeouts, which Lambda must stop at the
+    function's timeout. After invoking an event
     labelled in wait_after, wait until `wait_after[label](records)` is true
     before invoking the next: what it checks for must arrive before Lambda
     freezes the sandbox. If `ready` never becomes true, the failure message
     includes `missing(records)`: what hasn't arrived."""
     expected_errors = expected_errors or {}
     wait_after = wait_after or {}
-    unknown = (set(expected_errors) | set(wait_after)) - set(events)
+    unknown = (set(expected_errors) | set(wait_after) | set(expected_timeouts)) - set(
+        events
+    )
     assert not unknown, "labels not in events: %r" % (sorted(unknown),)
     function_name = settings.function_name(key)
     # Only read logs from this run, with a margin for clock skew.
@@ -156,6 +160,15 @@ def run_function(
                 expected_errors[label],
                 inv.response,
             )
+        elif label in expected_timeouts:
+            message = (
+                inv.response.get("errorMessage")
+                if inv.function_error and isinstance(inv.response, dict)
+                else None
+            )
+            assert "Task timed out after" in (
+                message or ""
+            ), "%s with %s didn't time out: %r" % (function_name, label, inv.response)
         else:
             assert inv.function_error is None, "%s with %s failed: %r" % (
                 function_name,
