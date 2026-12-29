@@ -117,32 +117,44 @@ def _assert_ended_at_deadline(span, deadline_ms):
     assert ms_before_timeout == pytest.approx(deadline_ms, abs=DEADLINE_TOLERANCE_MS)
 
 
+def _missing_traces(records, invocations):
+    return [
+        label + " trace"
+        for label, inv in invocations.items()
+        if not _find_trace(records, inv.request_id)
+    ]
+
+
 @pytest.fixture(scope="module")
 def run(settings):
-    def ready(records, invocations):
-        # The metric may show up in the logs after the trace.
-        return _started_points(records, invocations["nested"].request_id) and all(
-            _find_trace(records, inv.request_id)
-            for label, inv in invocations.items()
-            if label not in CONCURRENT
+    def missing(records, invocations):
+        found = _missing_traces(
+            records, {k: v for k, v in invocations.items() if k not in CONCURRENT}
         )
+        # The metric may show up in the logs after the trace.
+        if not _started_points(records, invocations["nested"].request_id):
+            found.append("nested metric")
+        return found
 
     return run_function(
-        settings, "timeout", TIMEOUT_EVENTS, ready, expected_timeouts=TIMED_OUT
+        settings,
+        "timeout",
+        TIMEOUT_EVENTS,
+        ready=lambda records, invocations: not missing(records, invocations),
+        expected_timeouts=TIMED_OUT,
+        missing=missing,
     )
 
 
 @pytest.fixture(scope="module")
 def deadline_run(settings):
-    def ready(records, invocations):
-        return all(_find_trace(records, inv.request_id) for inv in invocations.values())
-
     return run_function(
         settings,
         "timeout-deadline",
         DEADLINE_EVENTS,
-        ready,
+        ready=lambda records, invocations: not _missing_traces(records, invocations),
         expected_timeouts={"nested"},
+        missing=_missing_traces,
     )
 
 

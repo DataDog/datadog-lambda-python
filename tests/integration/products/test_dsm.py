@@ -259,7 +259,7 @@ def run(settings):
         EVENTS,
         ready,
         expected_errors={"error": "ValueError"},
-        missing=_missing,
+        missing=lambda records, invocations: _missing(records),
     )
 
 

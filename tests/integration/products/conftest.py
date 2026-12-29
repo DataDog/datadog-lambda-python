@@ -121,7 +121,9 @@ def run_function(
     ready: Callable[[List[agent_log.Record], Dict[str, aws.Invocation]], bool],
     expected_errors: Optional[Mapping[str, str]] = None,
     wait_after: Optional[Mapping[str, Callable[[List[agent_log.Record]], bool]]] = None,
-    missing: Optional[Callable[[List[agent_log.Record]], Any]] = None,
+    missing: Optional[
+        Callable[[List[agent_log.Record], Dict[str, aws.Invocation]], Any]
+    ] = None,
     expected_timeouts: AbstractSet[str] = frozenset(),
 ) -> FunctionRun:
     """Invoke a fake agent function once per event (by label), then wait until
@@ -133,7 +135,7 @@ def run_function(
     labelled in wait_after, wait until `wait_after[label](records)` is true
     before invoking the next: what it checks for must arrive before Lambda
     freezes the sandbox. If `ready` never becomes true, the failure message
-    includes `missing(records)`: what hasn't arrived."""
+    includes `missing(records, invocations)`: what hasn't arrived."""
     expected_errors = expected_errors or {}
     wait_after = wait_after or {}
     unknown = (set(expected_errors) | set(wait_after) | set(expected_timeouts)) - set(
@@ -213,7 +215,11 @@ def run_function(
                 len(state["lines"]),
                 state["reported"],
                 _seen(state["records"]),
-                ", missing=%r" % (missing(state["records"]),) if missing else "",
+                (
+                    ", missing=%r" % (missing(state["records"], invocations),)
+                    if missing
+                    else ""
+                ),
             )
         )
     return FunctionRun(
