@@ -50,8 +50,11 @@ TIMEOUT_EVENTS = {
 }
 TIMED_OUT = {"nested", "api-gateway", "asyncio", "thread"}
 # No trace arrives for these (see test_trace_sent_with_concurrent_spans), so
-# don't wait for one.
-CONCURRENT = {"asyncio", "thread"}
+# don't wait for one. The spans open in tasks or threads when they time out:
+CONCURRENT = {
+    "asyncio": ["integration.task", "integration.task"],
+    "thread": ["integration.thread"],
+}
 
 DEADLINE_EVENTS = {
     # Halfway between the alarm and the timeout
@@ -211,8 +214,11 @@ def test_error_on_invocation_span_with_inferred_span(run):
 )
 @pytest.mark.parametrize("label", sorted(CONCURRENT))
 def test_trace_sent_with_concurrent_spans(run, label):
-    _, span = _trace(run, label)
+    trace, span = _trace(run, label)
     _assert_timeout_error(span)
+    # Without these, aws.lambda was the only span open in its trace, which ddtrace
+    # already sends.
+    assert sorted(s["name"] for s in trace if s is not span) == CONCURRENT[label]
 
 
 def test_no_error_after_timeout(run):
@@ -233,6 +239,7 @@ def test_error_when_returning_after_deadline(deadline_run):
     assert deadline_run.invocations["late"].response["statusCode"] == 200
     _, span = _trace(deadline_run, "late")
     _assert_timeout_error(span)
+    _assert_ended_at_deadline(span, CONFIGURED_DEADLINE_MS)
 
 
 def test_no_error_on_next_invocation(deadline_run):
