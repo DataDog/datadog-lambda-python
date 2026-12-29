@@ -904,6 +904,12 @@ def test_feature_flag_flush_disabled(ffe, monkeypatch):
     assert ffe.flushed == []
 
 
+def test_feature_flag_flush_without_openfeature(ffe, monkeypatch):
+    monkeypatch.setitem(sys.modules, "openfeature", None)
+    assert _invoke_with_wrapper() == "ok"
+    assert ffe.flushed == []
+
+
 def test_feature_flag_flush_skips_missing_writers(ffe, monkeypatch):
     # Shutting down a provider clears the shared exposure writer and its own
     # evaluation writer, but the other providers keep theirs.

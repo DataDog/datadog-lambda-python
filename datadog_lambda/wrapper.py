@@ -88,6 +88,8 @@ if config.exception_replay_enabled:
 ffe_writer = None
 if config.feature_flags_enabled:
     try:
+        # Without openfeature-sdk there is nothing to flush, so skip the slower imports.
+        import openfeature  # noqa: F401
         from ddtrace.internal.openfeature import _config as ffe_config
         from ddtrace.internal.openfeature import writer as ffe_writer
     except ImportError:
