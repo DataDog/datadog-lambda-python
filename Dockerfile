@@ -31,10 +31,11 @@ ENV PATH=/root/.cargo/bin:$PATH
 # Install datadog_lambda and dependencies from local
 COPY . .
 
-# wrapt 2.x imports asyncio, which slows down every cold start. A wrapt 2.x in the
-# function package still takes precedence. wrapt 1.x has no compiled wheel for 3.15.
+# wrapt 2.2+ imports asyncio, which slows down every cold start. A wrapt 2.x in the
+# function package still takes precedence. Python 3.8 gets wrapt 2.0.1, which does not
+# import asyncio. wrapt 1.x has no compiled wheel for 3.15.
 # Remove the pin once https://github.com/GrahamDumpleton/wrapt/pull/375 is released.
-RUN pip install --no-cache-dir . 'wrapt<2; python_version < "3.15"' -t ./python/lib/$runtime/site-packages
+RUN pip install --no-cache-dir . 'wrapt<2; python_version >= "3.9" and python_version < "3.15"' -t ./python/lib/$runtime/site-packages
 
 # Remove botocore (40MB) to reduce package size. aws-xray-sdk
 # installs it, while it's already provided by the Lambda Runtime.
