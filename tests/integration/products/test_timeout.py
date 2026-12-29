@@ -28,9 +28,9 @@ MS = 1_000_000  # in nanoseconds
 DEFAULT_DEADLINE_MS = 100
 # Set in serverless.yml
 CONFIGURED_DEADLINE_MS = 1000
-# The alarm can't go off early, but for the time between the handler and ddtrace
-# reading the clock.
-EARLY_MARGIN_MS = 50
+# How far from the deadline the spans can end: the handler and ddtrace read the
+# remaining time at different moments, and the alarm can be handled late.
+DEADLINE_TOLERANCE_MS = 50
 
 NESTED_SPANS = {
     # name -> parent's name
@@ -110,16 +110,18 @@ def _assert_nested_spans(trace):
     assert parents == NESTED_SPANS
 
 
-def _ms_before_timeout(span):
-    """How long before the timeout the aws.lambda span ended."""
+def _assert_ended_at_deadline(span, deadline_ms):
+    """The aws.lambda span ended deadline_ms before the timeout."""
     timeout_at = int(span["meta"]["integration.timeout_at_ns"])
-    return (timeout_at - span["start"] - span["duration"]) / MS
+    ms_before_timeout = (timeout_at - span["start"] - span["duration"]) / MS
+    assert ms_before_timeout == pytest.approx(deadline_ms, abs=DEADLINE_TOLERANCE_MS)
 
 
 @pytest.fixture(scope="module")
 def run(settings):
     def ready(records, invocations):
-        return all(
+        # The metric may show up in the logs after the trace.
+        return _started_points(records, invocations["nested"].request_id) and all(
             _find_trace(records, inv.request_id)
             for label, inv in invocations.items()
             if label not in CONCURRENT
@@ -157,7 +159,7 @@ def test_unfinished_spans_sent(run):
 
 def test_default_deadline(run):
     _, span = _trace(run, "nested")
-    assert 0 < _ms_before_timeout(span) <= DEFAULT_DEADLINE_MS + EARLY_MARGIN_MS
+    _assert_ended_at_deadline(span, DEFAULT_DEADLINE_MS)
 
 
 def test_custom_metric_sent(run):
@@ -171,7 +173,10 @@ def test_inferred_span_sent(run):
     assert span["parent_id"] == inferred["span_id"]
     _assert_nested_spans(trace)
     # On either span: see test_error_on_invocation_span_with_inferred_span
-    assert ERROR_TYPE in {s["meta"].get("error.type") for s in (inferred, span)}
+    tagged = [s for s in (inferred, span) if s["error"] or "error.type" in s["meta"]]
+    assert tagged
+    for tagged_span in tagged:
+        _assert_timeout_error(tagged_span)
 
 
 @pytest.mark.xfail(
@@ -204,11 +209,7 @@ def test_configured_deadline(deadline_run):
     trace, span = _trace(deadline_run, "nested")
     _assert_timeout_error(span)
     _assert_nested_spans(trace)
-    assert (
-        CONFIGURED_DEADLINE_MS // 2
-        < _ms_before_timeout(span)
-        <= CONFIGURED_DEADLINE_MS + EARLY_MARGIN_MS
-    )
+    _assert_ended_at_deadline(span, CONFIGURED_DEADLINE_MS)
 
 
 def test_error_when_returning_after_deadline(deadline_run):
