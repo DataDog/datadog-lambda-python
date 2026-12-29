@@ -35,8 +35,8 @@ def _to_single_value_headers(headers: Dict[str, List[str]]) -> Dict[str, str]:
 def _get_payload_v2_headers(event: Dict[str, Any]) -> Dict[str, str]:
     """
     Get the request headers of a payload format 2.0 event, including its cookies.
-    This format moves cookies from the headers to a list. Return a copy, since
-    the event is also passed to the customer's handler.
+    HTTP APIs only send cookies in a list, function URLs also send them in the
+    headers. Return a copy, since the event is also passed to the customer's handler.
     """
     headers = dict(event.get("headers") or {})
     cookies = event.get("cookies")
