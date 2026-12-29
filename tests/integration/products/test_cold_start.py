@@ -180,13 +180,14 @@ def defaults_run(settings):
 def idle_run(settings):
     def ready(records, invocations):
         # There are enough import spans to send in several requests, which may not
-        # show up in the logs in order: also wait for the one a test looks for,
-        # and for every import span's parent.
+        # show up in the logs in order: also wait for the ones tests look for, and
+        # for every import span's parent.
         spans = _all_spans(records)
         imports = [s for s in spans if s["name"] == IMPORT]
         return (
             _ready(records, invocations)
-            and any(s["resource"] == "cold_start_modules" for s in imports)
+            and {"cold_start_modules", MODULES + "lazy_cold"}
+            <= {s["resource"] for s in imports}
             and {s["parent_id"] for s in imports} <= {s["span_id"] for s in spans}
         )
 
