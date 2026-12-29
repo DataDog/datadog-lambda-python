@@ -10,9 +10,10 @@ sends them. Two functions cover it:
 - timeout-deadline: wrapped with the decorator, with a longer deadline, which also
   leaves time to return between the alarm and the timeout.
 
-Some tests are expected to fail, for behavior ddtrace doesn't have yet. They aren't
-strict, so that fixing it in ddtrace doesn't break its CI or this one: remove the
-marks once they pass (XPASS) with every supported version."""
+Some tests are expected to fail, for behavior ddtrace doesn't have yet. They are
+strict: they break CI once ddtrace has it, as a reminder to remove the marks, or
+to limit them to the older versions if the layers for some Python versions still
+have those."""
 
 from __future__ import annotations
 
@@ -192,6 +193,7 @@ def test_inferred_span_sent(run):
 
 
 @pytest.mark.xfail(
+    strict=True,
     raises=AssertionError,
     reason="ddtrace tags the trace's root, which is the inferred span. dd-trace-js "
     "tags aws.lambda.",
@@ -202,6 +204,7 @@ def test_error_on_invocation_span_with_inferred_span(run):
 
 
 @pytest.mark.xfail(
+    strict=True,
     raises=AssertionError,
     reason="ddtrace only finishes the current span and its ancestors, and doesn't "
     "send the trace while others are open",
