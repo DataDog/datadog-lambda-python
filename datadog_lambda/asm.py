@@ -45,9 +45,7 @@ def _get_payload_v2_headers(event: Dict[str, Any]) -> Dict[str, str]:
     return headers
 
 
-def _decode_alb_query(
-    query: Optional[Dict[str, Union[str, List[str]]]],
-) -> Optional[Dict[str, Union[str, List[str]]]]:
+def _decode_alb_query(query: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """
     Decode the query parameters of an ALB event. Unlike API Gateway and function
     URLs, ALB sends them URL-encoded.
@@ -55,18 +53,19 @@ def _decode_alb_query(
     if not query:
         return query
     decode = urllib.parse.unquote_plus
-    decoded: Dict[str, Union[str, List[str]]] = {}
+    decoded: Dict[str, Any] = {}
     for encoded_name, value in query.items():
         name = decode(encoded_name)
-        values = [decode(v) for v in ([value] if isinstance(value, str) else value)]
+        values = value if isinstance(value, list) else [value]
+        values = [decode(v) if isinstance(v, str) else v for v in values]
         if name in decoded:
             # Names that only differ by their encoding: keep the values of each
             previous = decoded[name]
             decoded[name] = (
-                [previous] if isinstance(previous, str) else previous
+                previous if isinstance(previous, list) else [previous]
             ) + values
         else:
-            decoded[name] = values[0] if isinstance(value, str) else values
+            decoded[name] = values if isinstance(value, list) else values[0]
     return decoded
 
 

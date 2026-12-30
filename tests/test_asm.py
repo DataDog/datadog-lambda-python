@@ -505,25 +505,41 @@ def test_asm_start_request_reads_payload_v2_cookies(mock_core, event_file):
 
 
 @pytest.mark.parametrize(
-    "event_file, query_field, query, expected_query",
+    "event_file, query_field, query, expected_query, expected_uri",
     [
         (
             "application-load-balancer.json",
             "queryStringParameters",
             {"full%20name": "a%26b+c", "empty": "", "q": "1", "%71": "2"},
             {"full name": "a&b c", "empty": "", "q": ["1", "2"]},
+            "/lambda?full+name=a%26b+c&empty=&q=1&q=2",
         ),
         (
             "application-load-balancer-multivalue-headers.json",
             "multiValueQueryStringParameters",
             {"full%20name": ["a%26b+c"], "empty": [""], "q": ["1", "2"], "%71": ["3"]},
             {"full name": ["a&b c"], "empty": [""], "q": ["1", "2", "3"]},
+            "/lambda?full+name=a%26b+c&empty=&q=1&q=2&q=3",
+        ),
+        (
+            "application-load-balancer.json",
+            "queryStringParameters",
+            {"null": None, "q": "%3C"},
+            {"null": None, "q": "<"},
+            "/lambda?null=None&q=%3C",
+        ),
+        (
+            "application-load-balancer-multivalue-headers.json",
+            "multiValueQueryStringParameters",
+            {"null": None, "nulls": [None], "q": ["%3C"]},
+            {"null": None, "nulls": [None], "q": ["<"]},
+            "/lambda?null=None&nulls=None&q=%3C",
         ),
     ],
 )
 @patch("datadog_lambda.asm.core")
 def test_asm_start_request_decodes_alb_query(
-    mock_core, event_file, query_field, query, expected_query
+    mock_core, event_file, query_field, query, expected_query, expected_uri
 ):
     ctx = get_mock_context()
 
@@ -544,5 +560,5 @@ def test_asm_start_request_decodes_alb_query(
     parsed_query = dispatch_args[8]
 
     assert parsed_query == expected_query
-    assert raw_uri.startswith("/lambda?full+name=a%26b+c&empty=&q=1&q=2")
+    assert raw_uri == expected_uri
     assert event == original_event
