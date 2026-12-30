@@ -55,12 +55,19 @@ def _decode_alb_query(
     if not query:
         return query
     decode = urllib.parse.unquote_plus
-    return {
-        decode(name): (
-            [decode(v) for v in value] if isinstance(value, list) else decode(value)
-        )
-        for name, value in query.items()
-    }
+    decoded: Dict[str, Union[str, List[str]]] = {}
+    for encoded_name, value in query.items():
+        name = decode(encoded_name)
+        values = [decode(v) for v in ([value] if isinstance(value, str) else value)]
+        if name in decoded:
+            # Names that only differ by their encoding: keep the values of each
+            previous = decoded[name]
+            decoded[name] = (
+                [previous] if isinstance(previous, str) else previous
+            ) + values
+        else:
+            decoded[name] = values[0] if isinstance(value, str) else values
+    return decoded
 
 
 def _merge_single_and_multi_value_headers(

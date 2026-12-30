@@ -510,14 +510,14 @@ def test_asm_start_request_reads_payload_v2_cookies(mock_core, event_file):
         (
             "application-load-balancer.json",
             "queryStringParameters",
-            {"full%20name": "a%26b+c", "empty": ""},
-            {"full name": "a&b c", "empty": ""},
+            {"full%20name": "a%26b+c", "empty": "", "q": "1", "%71": "2"},
+            {"full name": "a&b c", "empty": "", "q": ["1", "2"]},
         ),
         (
             "application-load-balancer-multivalue-headers.json",
             "multiValueQueryStringParameters",
-            {"full%20name": ["a%26b+c", "d"], "empty": [""]},
-            {"full name": ["a&b c", "d"], "empty": [""]},
+            {"full%20name": ["a%26b+c"], "empty": [""], "q": ["1", "2"], "%71": ["3"]},
+            {"full name": ["a&b c"], "empty": [""], "q": ["1", "2", "3"]},
         ),
     ],
 )
@@ -544,5 +544,5 @@ def test_asm_start_request_decodes_alb_query(
     parsed_query = dispatch_args[8]
 
     assert parsed_query == expected_query
-    assert raw_uri.startswith("/lambda?full+name=a%26b+c&")
+    assert raw_uri.startswith("/lambda?full+name=a%26b+c&empty=&q=1&q=2")
     assert event == original_event
