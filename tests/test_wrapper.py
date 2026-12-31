@@ -851,6 +851,10 @@ def test_exception_replay_enabled(monkeypatch):
 def ffe(monkeypatch):
     # Uses the real ddtrace, so these tests fail if ddtrace renames these private names.
     pytest.importorskip("ddtrace", minversion="4.14.0")
+    from ddtrace.internal import native
+
+    if not hasattr(native, "ffe"):
+        pytest.skip("ddtrace's serverless build leaves out feature flags")
     from ddtrace.internal.openfeature import _config as ffe_config
     from ddtrace.internal.openfeature import writer as ffe_writer
     from ddtrace.internal.openfeature._provider import DataDogProvider
