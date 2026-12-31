@@ -219,6 +219,32 @@ functions:
       DD_LAMBDA_HANDLER: cold_start_fails.handle
       DD_COLD_START_TRACING: true
 
+  # timeout: invocations that time out, with the default deadline for sending
+  # their traces before that, and the handler the Datadog installation tools
+  # configure
+  timeout_python:
+    name: integration-tests-python-${sls:stage}-timeout_${env:RUNTIME}
+    handler: datadog_lambda.handler.handler
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    # Four test invocations run for this long. After a timeout, it also has to
+    # cover initializing the function again.
+    timeout: 5
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_LAMBDA_HANDLER: timeout_warning.handle_unwrapped
+
+  # timeout-deadline: a longer deadline, and the wrapper applied as a decorator
+  timeout-deadline_python:
+    name: integration-tests-python-${sls:stage}-timeout-deadline_${env:RUNTIME}
+    handler: timeout_warning.handle
+    runtime: ${env:SERVERLESS_RUNTIME}
+    layers: ${self:custom.fakeAgentLayers}
+    timeout: 5
+    environment:
+      DD_API_KEY: fake-agent-api-key
+      DD_APM_FLUSH_DEADLINE_MILLISECONDS: 1000
+
   # ffe: feature flags, loaded through the extension, and the exposures and
   # evaluation counts ddtrace's background threads send through it. Not invoked
   # with older versions of ddtrace (see products/test_ffe.py).
