@@ -5,6 +5,7 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 from datadog_lambda.asm import (
+    _supports_repeated_headers,
     asm_start_request,
     asm_start_response,
     get_asm_blocked_response,
@@ -565,25 +566,32 @@ def test_asm_start_request_decodes_alb_query(
 
 
 @pytest.mark.parametrize(
+    "version, expected",
+    [("4.19.1", False), ("4.20.0", True), ("4.20.0rc1", True), ("5.0.0", True)],
+)
+def test_supports_repeated_headers(version, expected):
+    assert _supports_repeated_headers(version) is expected
+
+
+@pytest.mark.parametrize(
     "headers, multi_value_headers, expected_headers",
     [
         (
-            {"Cookie": "b=2", "X-Custom": "2", "Accept": "*/*"},
-            {"Cookie": ["a=1", "b=2"], "X-Custom": ["1", "2"], "Accept": ["*/*"]},
-            {"Cookie": "a=1; b=2", "X-Custom": "1, 2", "Accept": "*/*"},
+            {"Cookie": "b=2", "Accept": "*/*"},
+            {"Cookie": ["a=1", "b=2"], "Accept": ["*/*"]},
+            {"Cookie": ["a=1", "b=2"], "Accept": "*/*"},
         ),
-        ({"X-Custom": "1"}, None, {"X-Custom": "1"}),
-        ({"X-Custom": "1"}, {"X-Custom": None}, {"X-Custom": "1"}),
-        (None, {"X-Custom": ["1", None]}, {"X-Custom": "1, None"}),
+        ({"Accept": "*/*"}, None, {"Accept": "*/*"}),
+        ({"Accept": "*/*"}, {"Accept": None}, {"Accept": "*/*"}),
+        (None, {"Accept": ["*/*", None]}, {"Accept": ["*/*", None]}),
         (None, None, {}),
     ],
 )
+@patch("datadog_lambda.asm._REPEATED_HEADERS_SUPPORTED", True)
 @patch("datadog_lambda.asm.core")
-def test_asm_start_request_reads_rest_api_multi_value_headers(
+def test_asm_start_request_rest_api_repeated_headers(
     mock_core, headers, multi_value_headers, expected_headers
 ):
-    ctx = get_mock_context()
-
     with open(event_samples + "api-gateway.json", "r") as f:
         event = json.load(f)
 
@@ -591,10 +599,30 @@ def test_asm_start_request_reads_rest_api_multi_value_headers(
     event["multiValueHeaders"] = multi_value_headers
     original_event = deepcopy(event)
 
-    event_source = parse_event_source(event)
-
-    asm_start_request(MagicMock(), event, event_source, {"http.method": "GET"})
+    asm_start_request(MagicMock(), event, parse_event_source(event), {})
 
     mock_core.dispatch.assert_called_once()
     assert mock_core.dispatch.call_args[0][1][1] == expected_headers
     assert event == original_event
+
+
+@pytest.mark.parametrize(
+    "supported, expected_header", [(True, ["1", "2"]), (False, "1, 2")]
+)
+@patch("datadog_lambda.asm.core")
+def test_asm_start_request_alb_repeated_headers(mock_core, supported, expected_header):
+    with open(
+        event_samples + "application-load-balancer-multivalue-headers.json", "r"
+    ) as f:
+        event = json.load(f)
+
+    event["multiValueHeaders"]["x-custom"] = ["1", "2"]
+    event["multiValueHeaders"]["x-forwarded-for"] = ["1.1.1.1", "8.8.8.8"]
+    span = MagicMock()
+
+    with patch("datadog_lambda.asm._REPEATED_HEADERS_SUPPORTED", supported):
+        asm_start_request(span, event, parse_event_source(event), {})
+
+    request_headers = mock_core.dispatch.call_args[0][1][1]
+    assert request_headers["x-custom"] == expected_header
+    span.set_tag.assert_any_call("http.client_ip", "1.1.1.1")

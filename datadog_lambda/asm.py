@@ -1,8 +1,10 @@
 import logging
+import re
 import urllib.parse
 from copy import deepcopy
 from typing import Any, Dict, List, Optional, Union
 
+from ddtrace import __version__ as ddtrace_version
 from ddtrace.contrib.internal.trace_utils import _get_request_header_client_ip
 from ddtrace.internal import core
 from ddtrace.internal.utils import get_blocked
@@ -19,6 +21,15 @@ from datadog_lambda.trigger import (
 logger = logging.getLogger(__name__)
 
 
+def _supports_repeated_headers(version: str) -> bool:
+    """Whether this ddtrace version accepts lists of request header values."""
+    match = re.match(r"(\d+)\.(\d+)", version)
+    return bool(match) and (int(match[1]), int(match[2])) >= (4, 20)
+
+
+_REPEATED_HEADERS_SUPPORTED = _supports_repeated_headers(ddtrace_version)
+
+
 def _to_single_value_headers(headers: Dict[str, List[str]]) -> Dict[str, str]:
     """
     Convert multi-value headers to single-value headers.
@@ -27,10 +38,25 @@ def _to_single_value_headers(headers: Dict[str, List[str]]) -> Dict[str, str]:
     """
     single_value_headers = {}
     for key, values in headers.items():
-        if values:
-            separator = "; " if key.lower() == "cookie" else ", "
-            single_value_headers[key] = separator.join(map(str, values))
+        separator = "; " if key.lower() == "cookie" else ", "
+        single_value_headers[key] = separator.join(values)
     return single_value_headers
+
+
+def _add_repeated_headers(
+    headers: Optional[Dict[str, str]],
+    multi_value_headers: Optional[Dict[str, List[str]]],
+) -> Dict[str, Union[str, List[str]]]:
+    """
+    Replace the value of repeated headers with the list of their values, so that
+    AppSec inspects each of them like the customer's handler receives them.
+    """
+    repeated_headers = {
+        key: values
+        for key, values in (multi_value_headers or {}).items()
+        if isinstance(values, list) and len(values) > 1
+    }
+    return {**(headers or {}), **repeated_headers}
 
 
 def _get_payload_v2_headers(event: Dict[str, Any]) -> Dict[str, str]:
@@ -107,7 +133,7 @@ def asm_start_request(
     if event_source.event_type not in _http_event_types:
         return
 
-    request_headers: Dict[str, str] = {}
+    request_headers: Dict[str, Union[str, List[str]]] = {}
     peer_ip: Optional[str] = None
     request_path_parameters: Optional[Dict[str, Any]] = None
     route: Optional[str] = None
@@ -138,11 +164,7 @@ def asm_start_request(
         route = trigger_tags.get("http.route")
 
         if event_source.subtype == EventSubtypes.API_GATEWAY:
-            # "headers" only has the last value of repeated headers
-            request_headers = {
-                **(event.get("headers") or {}),
-                **_to_single_value_headers(event.get("multiValueHeaders") or {}),
-            }
+            request_headers = event.get("headers", {})
             peer_ip = request_context.get("identity", {}).get("sourceIp")
             raw_uri = event.get("path")
             parsed_query = event.get("multiValueQueryStringParameters")
@@ -174,6 +196,11 @@ def asm_start_request(
     if request_ip is not None:
         span.set_tag("http.client_ip", request_ip)
         span.set_tag("network.client.ip", request_ip)
+
+    if _REPEATED_HEADERS_SUPPORTED:
+        request_headers = _add_repeated_headers(
+            request_headers, event.get("multiValueHeaders")
+        )
 
     # Encode the parsed query and append it to reconstruct the original raw URI expected by AppSec.
     if parsed_query:
