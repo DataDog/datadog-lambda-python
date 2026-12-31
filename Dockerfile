@@ -2,6 +2,7 @@ ARG image
 FROM $image as builder
 
 ARG runtime
+ARG PIP_FIND_LINKS
 
 # Create the directory structure required for AWS Lambda Layer
 RUN mkdir -p /build/python/lib/$runtime/site-packages

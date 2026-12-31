@@ -15,6 +15,7 @@
 #                   If not set, all supported versions are built.
 #   ARCH            Target architecture. Accepts shorthand: arm, amd, x86, aarch64
 #                   or full: arm64, amd64. If not set, both are built.
+#   PIP_FIND_LINKS  Optional wheel locations used to resolve dependencies in Docker.
 #
 # dd-trace-py overrides (mutually exclusive, highest priority first):
 #   DD_TRACE_COMMIT        Specific dd-trace-py commit SHA to build from GitHub.
@@ -117,6 +118,7 @@ function docker_build_zip {
     docker buildx build -t datadog-lambda-python-${arch}:$1 . --no-cache \
         --build-arg image="${image}" \
         --build-arg runtime=python$1 \
+        --build-arg PIP_FIND_LINKS="${PIP_FIND_LINKS:-}" \
         --platform linux/${arch} \
         --progress=plain \
         -o $temp_dir/python

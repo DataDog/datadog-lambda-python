@@ -28,6 +28,8 @@ We love pull requests. For new features, consider opening an issue to discuss th
      VERSION=<VERSION> REGIONS=<REGION> LAYERS=<LAYER> ./scripts/publish_layers.sh
      ```
 
+   To test dependencies before they are released, set `PIP_FIND_LINKS` to their wheel directories or index URLs when running `scripts/build_layers.sh`. The layer builder forwards these locations to pip inside Docker.
+
 1. Ensure the unit tests pass (install Docker if you haven't):
    ```bash
    ./scripts/run_tests.sh
