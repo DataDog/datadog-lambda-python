@@ -27,8 +27,9 @@ def _to_single_value_headers(headers: Dict[str, List[str]]) -> Dict[str, str]:
     """
     single_value_headers = {}
     for key, values in headers.items():
-        separator = "; " if key.lower() == "cookie" else ", "
-        single_value_headers[key] = separator.join(values)
+        if values:
+            separator = "; " if key.lower() == "cookie" else ", "
+            single_value_headers[key] = separator.join(map(str, values))
     return single_value_headers
 
 
@@ -137,7 +138,11 @@ def asm_start_request(
         route = trigger_tags.get("http.route")
 
         if event_source.subtype == EventSubtypes.API_GATEWAY:
-            request_headers = event.get("headers", {})
+            # "headers" only has the last value of repeated headers
+            request_headers = {
+                **(event.get("headers") or {}),
+                **_to_single_value_headers(event.get("multiValueHeaders") or {}),
+            }
             peer_ip = request_context.get("identity", {}).get("sourceIp")
             raw_uri = event.get("path")
             parsed_query = event.get("multiValueQueryStringParameters")

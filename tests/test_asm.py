@@ -562,3 +562,39 @@ def test_asm_start_request_decodes_alb_query(
     assert parsed_query == expected_query
     assert raw_uri == expected_uri
     assert event == original_event
+
+
+@pytest.mark.parametrize(
+    "headers, multi_value_headers, expected_headers",
+    [
+        (
+            {"Cookie": "b=2", "X-Custom": "2", "Accept": "*/*"},
+            {"Cookie": ["a=1", "b=2"], "X-Custom": ["1", "2"], "Accept": ["*/*"]},
+            {"Cookie": "a=1; b=2", "X-Custom": "1, 2", "Accept": "*/*"},
+        ),
+        ({"X-Custom": "1"}, None, {"X-Custom": "1"}),
+        ({"X-Custom": "1"}, {"X-Custom": None}, {"X-Custom": "1"}),
+        (None, {"X-Custom": ["1", None]}, {"X-Custom": "1, None"}),
+        (None, None, {}),
+    ],
+)
+@patch("datadog_lambda.asm.core")
+def test_asm_start_request_reads_rest_api_multi_value_headers(
+    mock_core, headers, multi_value_headers, expected_headers
+):
+    ctx = get_mock_context()
+
+    with open(event_samples + "api-gateway.json", "r") as f:
+        event = json.load(f)
+
+    event["headers"] = headers
+    event["multiValueHeaders"] = multi_value_headers
+    original_event = deepcopy(event)
+
+    event_source = parse_event_source(event)
+
+    asm_start_request(MagicMock(), event, event_source, {"http.method": "GET"})
+
+    mock_core.dispatch.assert_called_once()
+    assert mock_core.dispatch.call_args[0][1][1] == expected_headers
+    assert event == original_event
