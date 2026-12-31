@@ -45,6 +45,30 @@ def _get_payload_v2_headers(event: Dict[str, Any]) -> Dict[str, str]:
     return headers
 
 
+def _decode_alb_query(query: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    Decode the query parameters of an ALB event. Unlike API Gateway and function
+    URLs, ALB sends them URL-encoded.
+    """
+    if not query:
+        return query
+    decode = urllib.parse.unquote_plus
+    decoded: Dict[str, Any] = {}
+    for encoded_name, value in query.items():
+        name = decode(encoded_name)
+        values = value if isinstance(value, list) else [value]
+        values = [decode(v) if isinstance(v, str) else v for v in values]
+        if name in decoded:
+            # Names that only differ by their encoding: keep the values of each
+            previous = decoded[name]
+            decoded[name] = (
+                previous if isinstance(previous, list) else [previous]
+            ) + values
+        else:
+            decoded[name] = values if isinstance(value, list) else values[0]
+    return decoded
+
+
 def _merge_single_and_multi_value_headers(
     single_value_headers: Dict[str, str],
     multi_value_headers: Dict[str, List[str]],
@@ -92,12 +116,14 @@ def asm_start_request(
 
         if event_source.subtype == EventSubtypes.ALB:
             request_headers = event.get("headers", {})
-            parsed_query = event.get("queryStringParameters")
+            parsed_query = _decode_alb_query(event.get("queryStringParameters"))
         if event_source.subtype == EventSubtypes.ALB_MULTI_VALUE_HEADERS:
             request_headers = _to_single_value_headers(
                 event.get("multiValueHeaders", {})
             )
-            parsed_query = event.get("multiValueQueryStringParameters")
+            parsed_query = _decode_alb_query(
+                event.get("multiValueQueryStringParameters")
+            )
 
     elif event_source.event_type == EventTypes.LAMBDA_FUNCTION_URL:
         request_headers = _get_payload_v2_headers(event)

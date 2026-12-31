@@ -1,4 +1,6 @@
 import json
+from copy import deepcopy
+
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -500,3 +502,63 @@ def test_asm_start_request_reads_payload_v2_cookies(mock_core, event_file):
         "cookie": "name1=value1; name2=value2",
     }
     assert event["headers"] == original_headers
+
+
+@pytest.mark.parametrize(
+    "event_file, query_field, query, expected_query, expected_uri",
+    [
+        (
+            "application-load-balancer.json",
+            "queryStringParameters",
+            {"full%20name": "a%26b+c", "empty": "", "q": "1", "%71": "2"},
+            {"full name": "a&b c", "empty": "", "q": ["1", "2"]},
+            "/lambda?full+name=a%26b+c&empty=&q=1&q=2",
+        ),
+        (
+            "application-load-balancer-multivalue-headers.json",
+            "multiValueQueryStringParameters",
+            {"full%20name": ["a%26b+c"], "empty": [""], "q": ["1", "2"], "%71": ["3"]},
+            {"full name": ["a&b c"], "empty": [""], "q": ["1", "2", "3"]},
+            "/lambda?full+name=a%26b+c&empty=&q=1&q=2&q=3",
+        ),
+        (
+            "application-load-balancer.json",
+            "queryStringParameters",
+            {"null": None, "q": "%3C"},
+            {"null": None, "q": "<"},
+            "/lambda?null=None&q=%3C",
+        ),
+        (
+            "application-load-balancer-multivalue-headers.json",
+            "multiValueQueryStringParameters",
+            {"null": None, "nulls": [None], "q": ["%3C"]},
+            {"null": None, "nulls": [None], "q": ["<"]},
+            "/lambda?null=None&nulls=None&q=%3C",
+        ),
+    ],
+)
+@patch("datadog_lambda.asm.core")
+def test_asm_start_request_decodes_alb_query(
+    mock_core, event_file, query_field, query, expected_query, expected_uri
+):
+    ctx = get_mock_context()
+
+    with open(event_samples + event_file, "r") as f:
+        event = json.load(f)
+
+    event[query_field] = query
+    original_event = deepcopy(event)
+
+    event_source = parse_event_source(event)
+    trigger_tags = extract_trigger_tags(event, ctx)
+
+    asm_start_request(MagicMock(), event, event_source, trigger_tags)
+
+    mock_core.dispatch.assert_called_once()
+    dispatch_args = mock_core.dispatch.call_args[0][1]
+    raw_uri = dispatch_args[5]
+    parsed_query = dispatch_args[8]
+
+    assert parsed_query == expected_query
+    assert raw_uri == expected_uri
+    assert event == original_event
