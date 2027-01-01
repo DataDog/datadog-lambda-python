@@ -2966,7 +2966,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
@@ -2994,7 +2994,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
@@ -3015,7 +3015,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
@@ -3054,7 +3054,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         assert args[2]("dd-pathway-ctx-base64") == "attr-ctx"
 
     def test_sqs_empty_datadog_message_attribute(self):
@@ -3079,7 +3079,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
@@ -3106,7 +3106,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
@@ -3170,7 +3170,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
@@ -3223,7 +3223,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 3
         calls = self.mock_checkpoint.call_args_list
         assert [c.args[0] for c in calls] == ["sqs"] * 3
-        assert [c.args[1] for c in calls] == [queue_arn] * 3
+        assert [c.args[1] for c in calls] == ["test-queue"] * 3
         assert [c.args[2]("dd-pathway-ctx-base64") for c in calls] == [
             "third",
             "second",
@@ -3322,7 +3322,7 @@ class TestExtractDDContextWithDSMLogic:
         )
 
         calls = self.mock_checkpoint.call_args_list
-        assert [c.args[1] for c in calls] == [queue_arn] * 3
+        assert [c.args[1] for c in calls] == ["test-queue"] * 3
         assert [c.args[2]("dd-pathway-ctx-base64") for c in calls] == [
             "third",
             None,
@@ -3639,7 +3639,7 @@ class TestExtractDDContextWithDSMLogic:
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
@@ -3674,7 +3674,7 @@ class TestExtractDDContextWithDSMLogic:
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
@@ -3703,7 +3703,7 @@ class TestExtractDDContextWithDSMLogic:
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
@@ -3738,7 +3738,7 @@ class TestExtractDDContextWithDSMLogic:
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
@@ -3775,7 +3775,7 @@ class TestExtractDDContextWithDSMLogic:
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
@@ -3839,7 +3839,7 @@ class TestExtractDDContextWithDSMLogic:
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
         # Should use SQS ARN, not SNS ARN
-        assert args[1] == "arn:aws:sqs:us-east-1:123456789012:test-queue"
+        assert args[1] == "test-queue"
         carrier_get = args[2]
         # None indicates no DSM context propagation
         assert carrier_get("dd-pathway-ctx-base64") == None
@@ -4235,7 +4235,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == queue_arn
+        assert args[1] == "eb-queue"
         carrier_get = args[2]
         assert carrier_get("dd-pathway-ctx-base64") == "12345"
 
@@ -4256,9 +4256,9 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert (first_args[0], first_args[1]) == ("sqs", "eb-queue")
         assert first_args[2]("dd-pathway-ctx-base64") == "ctx-1"
-        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert (second_args[0], second_args[1]) == ("sqs", "eb-queue-2")
         assert second_args[2]("dd-pathway-ctx-base64") == "ctx-2"
 
     def test_eventbridge_sqs_mixed_batch_uses_per_record_carriers(self):
@@ -4294,9 +4294,9 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert (first_args[0], first_args[1]) == ("sqs", "eb-queue")
         assert first_args[2]("dd-pathway-ctx-base64") == "eb-ctx"
-        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert (second_args[0], second_args[1]) == ("sqs", "direct-queue")
         assert second_args[2]("dd-pathway-ctx-base64") == "sqs-ctx"
 
     def test_eventbridge_sqs_direct_first_record_still_checkpoints_eventbridge(self):
@@ -4335,9 +4335,9 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert (first_args[0], first_args[1]) == ("sqs", "direct-queue")
         assert first_args[2]("dd-pathway-ctx-base64") == "sqs-ctx"
-        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert (second_args[0], second_args[1]) == ("sqs", "eb-queue")
         assert second_args[2]("dd-pathway-ctx-base64") == "eb-ctx"
 
     def test_eventbridge_sqs_mixed_batch_with_sns_record_keeps_sns_context(self):
@@ -4384,11 +4384,11 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert (first_args[0], first_args[1]) == ("sqs", "eb-queue")
         assert first_args[2]("dd-pathway-ctx-base64") == "eb-ctx"
         # The SNS record is consumed from the SQS queue, so it keeps SQS
         # conventions, but its carrier must come from the SNS envelope.
-        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert (second_args[0], second_args[1]) == ("sqs", "sns-queue")
         assert second_args[2]("dd-pathway-ctx-base64") == "sns-ctx"
 
     def test_eventbridge_sqs_non_json_body_falls_back_to_sqs_attributes(self):
@@ -4427,9 +4427,9 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 2
         first_args, _ = self.mock_checkpoint.call_args_list[1]
         second_args, _ = self.mock_checkpoint.call_args_list[0]
-        assert (first_args[0], first_args[1]) == ("sqs", arn1)
+        assert (first_args[0], first_args[1]) == ("sqs", "eb-queue")
         assert first_args[2]("dd-pathway-ctx-base64") == "eb-ctx"
-        assert (second_args[0], second_args[1]) == ("sqs", arn2)
+        assert (second_args[0], second_args[1]) == ("sqs", "direct-queue")
         assert second_args[2]("dd-pathway-ctx-base64") == "sqs-ctx"
 
     @patch(
@@ -4458,7 +4458,7 @@ class TestExtractDDContextWithDSMLogic:
         assert self.mock_checkpoint.call_count == 1
         args, _ = self.mock_checkpoint.call_args
         assert args[0] == "sqs"
-        assert args[1] == queue_arn
+        assert args[1] == "eb-queue"
         assert args[2]("dd-pathway-ctx-base64") == "ctx-only"
 
     @patch("datadog_lambda.config.Config.data_streams_enabled", False)
@@ -4603,6 +4603,76 @@ def _stub_data_streams_processor(mock_processor):
         ddtrace.config._data_streams_enabled = ds_enabled
 
 
+class TestSqsDsmQueueIdentifier:
+    """DSM SQS consume checkpoints must use the short queue name, not the ARN."""
+
+    SQS_ARN = "arn:aws:sqs:us-east-1:123456789012:test-queue"
+
+    @pytest.fixture(autouse=True)
+    def mock_data_streams(self):
+        self.lambda_context = get_mock_context()
+        with patch("ddtrace.data_streams.set_consume_checkpoint") as mock_checkpoint:
+            with patch("datadog_lambda.config.Config.data_streams_enabled", True):
+                self.mock_checkpoint = mock_checkpoint
+                yield
+
+    @pytest.mark.parametrize(
+        "event_source_arn,expected_topic",
+        [
+            (SQS_ARN, "test-queue"),
+            (
+                "arn:aws:sqs:us-east-1:123456789012:my-queue.fifo",
+                "my-queue.fifo",
+            ),
+            ("plain-queue-name", "plain-queue-name"),
+        ],
+        ids=["arn", "fifo_arn", "plain_name"],
+    )
+    def test_sqs_consume_checkpoint_topic_is_short_queue_name(
+        self, event_source_arn, expected_topic
+    ):
+        event = {
+            "Records": [
+                {
+                    "eventSourceARN": event_source_arn,
+                    "messageAttributes": {},
+                    "eventSource": "aws:sqs",
+                }
+            ]
+        }
+
+        extract_context_from_sqs_or_sns_event_or_context(
+            event, self.lambda_context, parse_event_source(event)
+        )
+
+        assert self.mock_checkpoint.call_count == 1
+        args, _ = self.mock_checkpoint.call_args
+        assert args[0] == "sqs"
+        assert args[1] == expected_topic
+        assert args[1] != event_source_arn or ":" not in event_source_arn
+
+    def test_sqs_batch_checkpoints_each_use_short_queue_name(self):
+        arn1 = "arn:aws:sqs:us-east-1:111111111111:queue-one"
+        arn2 = "arn:aws:sqs:us-east-1:222222222222:queue-two"
+
+        def record(queue_arn):
+            return {
+                "eventSourceARN": queue_arn,
+                "messageAttributes": {},
+                "eventSource": "aws:sqs",
+            }
+
+        event = {"Records": [record(arn1), record(arn2)]}
+
+        extract_context_from_sqs_or_sns_event_or_context(
+            event, self.lambda_context, parse_event_source(event)
+        )
+
+        assert self.mock_checkpoint.call_count == 2
+        topics = [c.args[1] for c in self.mock_checkpoint.call_args_list]
+        assert topics == ["queue-two", "queue-one"]
+
+
 class TestDSMRealDdtraceApi:
     """Guard tests that exercise the real ddtrace `set_consume_checkpoint`
     public API without mocking it, so a signature/behaviour change upstream
@@ -4630,7 +4700,7 @@ class TestDSMRealDdtraceApi:
 
         edge_tags = self._edge_tags(mock_processor)
         assert "type:sqs" in edge_tags
-        assert "topic:" + arn in edge_tags
+        assert "topic:test-queue" in edge_tags
         assert "direction:in" in edge_tags
         # manual_checkpoint=False must not emit the manual_checkpoint tag.
         assert "manual_checkpoint:true" not in edge_tags

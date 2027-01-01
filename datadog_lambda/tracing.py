@@ -65,12 +65,29 @@ HIGHER_64_BITS = "HIGHER_64_BITS"
 LOWER_64_BITS = "LOWER_64_BITS"
 
 
+def _sqs_queue_name_from_identifier(queue_arn_or_name):
+    """Normalize ``eventSourceARN`` to the short SQS queue name for DSM.
+
+    AWS may supply a full ARN; DSM and CloudWatch metrics expect the queue
+    name (the segment after the final ``:``). A value without ``:`` is returned
+    unchanged.
+    """
+    if not queue_arn_or_name:
+        return queue_arn_or_name
+    if ":" in queue_arn_or_name:
+        return queue_arn_or_name.rsplit(":", 1)[-1]
+    return queue_arn_or_name
+
+
 def _dsm_set_checkpoint(context_json, event_type, arn):
     if not config.data_streams_enabled:
         return
 
     if not arn:
         return
+
+    if event_type == "sqs":
+        arn = _sqs_queue_name_from_identifier(arn)
 
     try:
         from ddtrace.data_streams import set_consume_checkpoint
