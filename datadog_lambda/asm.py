@@ -178,6 +178,9 @@ def asm_start_request(
         except Exception:
             pass
 
+    # Read by the listener below, for the values of repeated headers
+    core.set_item("appsec_lambda_multi_value_headers", event.get("multiValueHeaders"))
+
     core.dispatch(
         # The matching listener is registered in ddtrace.appsec._handlers
         "aws_lambda.start_request",

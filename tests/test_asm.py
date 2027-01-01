@@ -562,3 +562,20 @@ def test_asm_start_request_decodes_alb_query(
     assert parsed_query == expected_query
     assert raw_uri == expected_uri
     assert event == original_event
+
+
+@pytest.mark.parametrize(
+    "event_file",
+    ["api-gateway.json", "application-load-balancer-multivalue-headers.json"],
+)
+@patch("datadog_lambda.asm.core")
+def test_asm_start_request_shares_multi_value_headers(mock_core, event_file):
+    with open(event_samples + event_file, "r") as f:
+        event = json.load(f)
+
+    asm_start_request(MagicMock(), event, parse_event_source(event), {})
+
+    assert [call[0] for call in mock_core.method_calls] == ["set_item", "dispatch"]
+    mock_core.set_item.assert_called_once_with(
+        "appsec_lambda_multi_value_headers", event["multiValueHeaders"]
+    )
